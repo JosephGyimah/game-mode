@@ -5,7 +5,6 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 
 /**
  * Runs in a small separate process that Shizuku starts with shell (ADB) rights,
@@ -13,8 +12,6 @@ import java.util.regex.Pattern;
  * really force-stop other apps without root. It only runs the two fixed commands below.
  */
 public class ShellService extends IShell.Stub {
-    private static final Pattern PACKAGE = Pattern.compile("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+");
-
     public ShellService() {
     }
 
@@ -28,7 +25,7 @@ public class ShellService extends IShell.Stub {
         int stopped = 0;
         if (packages == null) return 0;
         for (String p : packages) {
-            if (p == null || !PACKAGE.matcher(p).matches()) continue;
+            if (!CloseLogic.isValidPackage(p)) continue;
             // "cmd activity" talks to Android directly and is much faster than "am".
             if (run("cmd", "activity", "force-stop", p) == 0) stopped++;
         }

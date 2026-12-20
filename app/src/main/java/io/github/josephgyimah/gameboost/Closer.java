@@ -56,15 +56,8 @@ final class Closer {
             new Thread(() -> {
                 int n;
                 try {
-                    Set<String> running = new HashSet<>();
-                    for (String name : shell.runningProcesses()) {
-                        int i = name.indexOf(':');
-                        running.add(i > 0 ? name.substring(0, i) : name);
-                    }
-                    List<String> targets = new ArrayList<>();
-                    for (String p : candidates) {
-                        if (running.isEmpty() || running.contains(p)) targets.add(p);
-                    }
+                    Set<String> running = CloseLogic.packagesFromProcesses(shell.runningProcesses());
+                    List<String> targets = CloseLogic.pickTargets(candidates, running);
                     n = shell.forceStop(targets.toArray(new String[0]));
                 } catch (Exception e) {
                     n = -1;
@@ -98,8 +91,7 @@ final class Closer {
     static List<String> candidates(Context c, String game) {
         PackageManager pm = c.getPackageManager();
         Prefs prefs = new Prefs(c);
-        Set<String> skip = new HashSet<>(prefs.allowed());
-        skip.addAll(prefs.keep());
+        Set<String> skip = CloseLogic.union(prefs.allowed(), prefs.keep());
         skip.add(c.getPackageName());
         if (game != null) skip.add(game);
         addIfNotNull(skip, defaultHome(pm));
@@ -108,11 +100,10 @@ final class Closer {
 
         List<String> out = new ArrayList<>();
         for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
-            if (AppEntry.isSystem(ai)) continue;                              // phone's own apps
-            if ((ai.flags & ApplicationInfo.FLAG_STOPPED) != 0) continue;     // already stopped
-            if ((ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0) continue;
-            if (skip.contains(ai.packageName)) continue;
-            out.add(ai.packageName);
+            boolean system = AppEntry.isSystem(ai);                              // phone's own apps
+            boolean stopped = (ai.flags & ApplicationInfo.FLAG_STOPPED) != 0;      // already stopped
+            boolean persistent = (ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0;
+            if (!CloseLogic.protectedApp(ai.packageName, system, stopped, persistent, skip)) out.add(ai.packageName);
         }
         return out;
     }

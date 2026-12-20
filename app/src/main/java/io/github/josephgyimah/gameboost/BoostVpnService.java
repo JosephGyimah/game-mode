@@ -43,6 +43,9 @@ public class BoostVpnService extends VpnService {
     /** How many apps can still use the internet. */
     static volatile int allowedCount;
 
+    /** Tests only: route this app itself through the VPN so a test can see blocking. */
+    static volatile boolean testIncludeSelf;
+
     private static BoostVpnService instance;
     private Worker worker;
 
@@ -116,9 +119,11 @@ public class BoostVpnService extends VpnService {
                 // App was uninstalled.
             }
         }
-        try {
-            b.addDisallowedApplication(getPackageName());
-        } catch (PackageManager.NameNotFoundException ignored) {
+        if (!testIncludeSelf && !allowed.contains(getPackageName())) {
+            try {
+                b.addDisallowedApplication(getPackageName());
+            } catch (PackageManager.NameNotFoundException ignored) {
+            }
         }
 
         ParcelFileDescriptor tun;

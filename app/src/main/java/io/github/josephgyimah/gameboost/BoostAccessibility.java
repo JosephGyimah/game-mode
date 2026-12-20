@@ -32,7 +32,8 @@ public class BoostAccessibility extends AccessibilityService {
     static volatile BoostAccessibility instance;
 
     private static final long STEP_TIMEOUT_MS = 3500;
-    private static final long LEAVE_GRACE_MS = 20000;
+    /** How long you can be away from the game before blocking turns off. Tests shorten it. */
+    static volatile long leaveGraceMs = 20000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -198,7 +199,7 @@ public class BoostAccessibility extends AccessibilityService {
         }
         if (!seenGame || ignoredWhileGaming(pkg)) return;
         handler.removeCallbacks(leftGame);
-        handler.postDelayed(leftGame, LEAVE_GRACE_MS);
+        handler.postDelayed(leftGame, leaveGraceMs);
     }
 
     private boolean ignoredWhileGaming(String pkg) {

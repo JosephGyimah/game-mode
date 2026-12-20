@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "GameBoost"
-include ':app'
+include ':app', ':dummy'

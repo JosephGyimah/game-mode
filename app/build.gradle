@@ -12,6 +12,7 @@ android {
         targetSdk 35       // Android 15 (iQOO Z10 Turbo)
         versionCode 1
         versionName '1.0'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
     // Personal-use signing key, committed so every build can update the
@@ -48,6 +49,9 @@ android {
     lint {
         abortOnError false
         checkReleaseBuilds false
+        htmlReport true
+        textReport true
+        textOutput file("$buildDir/reports/lint.txt")
     }
 
     dependenciesInfo {
@@ -60,4 +64,8 @@ dependencies {
     // These are the only libraries, and they are tiny.
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
+
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
 }
