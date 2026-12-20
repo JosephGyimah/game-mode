@@ -180,7 +180,10 @@ public class BoostAccessibility extends AccessibilityService {
     private void step() {
         AccessibilityNodeInfo root = settingsRoot();
         if (BuildConfig.DEBUG) debugDump(root);
-        if (root == null) return;
+        if (root == null) {          // Settings is still starting (slow the first time)
+            if (stage == 0) stillLoading();
+            return;
+        }
         if (current == null) return;
         // Only ever act inside Settings, never on the app being closed.
         if (root.getPackageName() == null || current.contentEquals(root.getPackageName())) return;
