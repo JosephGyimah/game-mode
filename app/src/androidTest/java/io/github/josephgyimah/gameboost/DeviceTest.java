@@ -10,6 +10,7 @@ import android.app.UiAutomation;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.util.Log;
@@ -30,6 +31,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -237,6 +239,39 @@ public class DeviceTest {
         sh("cmd statusbar collapse");
         SystemClock.sleep(4000);
         assertTrue("turned off while still in the game", BoostVpnService.running);
+    }
+
+    // ---------------------------------------------------------------- preinstalled apps & bridge
+
+    @Test
+    public void safePreinstalledAppsAreTickedByDefaultAndEssentialOnesAreNot() throws Exception {
+        Closer.seedDefaults(ctx);
+        Set<String> chosen = new Prefs(ctx).closeSystem();
+        Log.i(TAG, "safe preinstalled apps ticked: " + chosen);
+        String camera = null;
+        for (ApplicationInfo ai : ctx.getPackageManager().getInstalledApplications(0)) {
+            if (AppEntry.isSystem(ai) && "Camera".contentEquals(ai.loadLabel(ctx.getPackageManager()))) camera = ai.packageName;
+        }
+        if (camera != null) assertTrue("Camera wasn't ticked", chosen.contains(camera));
+        for (String essential : new String[]{"com.android.phone", "com.android.settings", "com.android.systemui",
+                "com.google.android.gms", "com.android.messaging", "com.google.android.apps.messaging",
+                "com.android.dialer", "com.google.android.dialer"}) {
+            assertFalse(essential + " must never be closed", chosen.contains(essential));
+        }
+    }
+
+    @Test
+    public void screenBridgeReportsStatusAndAppliesTicks() {
+        assertFalse(Remote.status(ctx).getBoolean("running"));
+        Remote.tick(ctx, "keep", DUMMY, true);
+        assertTrue(new Prefs(ctx).keep().contains(DUMMY));
+        Remote.tick(ctx, "keep", DUMMY, false);
+        assertFalse(new Prefs(ctx).keep().contains(DUMMY));
+        startVpn();
+        Bundle s = Remote.status(ctx);
+        assertTrue(s.getBoolean("running"));
+        Remote.stop(ctx);
+        assertTrue("stop through the bridge failed", waitFor(() -> !BoostVpnService.running, 5000));
     }
 
     // ---------------------------------------------------------------- helpers

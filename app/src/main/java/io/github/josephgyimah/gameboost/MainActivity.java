@@ -2,9 +2,11 @@ package io.github.josephgyimah.gameboost;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
@@ -13,6 +15,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -20,23 +23,29 @@ import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import android.app.AlertDialog;
-import android.net.Uri;
-
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
+/**
+ * The screen. It runs in its own ":ui" process so that, once you leave it, Android
+ * can throw the whole screen away and only the small background part stays running.
+ * It talks to that part through Remote / BoostProvider.
+ */
 public class MainActivity extends Activity implements AppAdapter.Listener {
     private static final int REQ_VPN = 1;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private Prefs prefs;
     private AppAdapter adapter;
     private TextView status, closer;
-    private Button toggle, closeApps;
+    private Button boost, toggle, closeApps;
+    private boolean running, autoClose;
 
-    /** Game to launch once the VPN permission comes back. */
-    private String pendingGame;
+    /** What to do once the VPN permission comes back. */
     private boolean waitingForVpn;
+    private boolean pendingClose;
+    private String pendingGame;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -46,15 +55,14 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         }
     };
 
-
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_main);
-        prefs = new Prefs(this);
 
         status = findViewById(R.id.status);
         closer = findViewById(R.id.closer);
+        boost = findViewById(R.id.boost);
         toggle = findViewById(R.id.toggle);
         closeApps = findViewById(R.id.closeApps);
         CheckBox autoOff = findViewById(R.id.autoOff);
@@ -62,23 +70,32 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         EditText search = findViewById(R.id.search);
         ListView list = findViewById(R.id.list);
 
-        adapter = new AppAdapter(this, prefs, this);
+        adapter = new AppAdapter(this, this);
         list.setAdapter(adapter);
 
+        Bundle prefs = Remote.prefs(this);
+        adapter.setChoices(set(prefs, "allowed"), set(prefs, "keep"), set(prefs, "closeSystem"));
+
+        boost.setOnClickListener(v -> {
+            if (running) Remote.stop(this);
+            else startBlocking(null, true);      // block internet + close apps, no game
+            handler.postDelayed(this::refresh, 500);
+        });
         toggle.setOnClickListener(v -> {
-            if (BoostVpnService.running) BoostVpnService.stop(this);
-            else startBlocking(null);
-            refresh();
+            if (running) Remote.stop(this);
+            else startBlocking(null, false);     // block internet only
+            handler.postDelayed(this::refresh, 500);
         });
         closeApps.setOnClickListener(v -> closeApps(null));
         closer.setOnClickListener(v -> setUpCloser());
 
-        autoOff.setChecked(prefs.autoOff());
-        autoOff.setOnCheckedChangeListener((b, on) -> prefs.setAutoOff(on));
-        showSystem.setChecked(prefs.showSystem());
+        autoOff.setChecked(prefs.getBoolean("autoOff", true));
+        autoOff.setOnCheckedChangeListener((b, on) -> Remote.flag(this, "autoOff", on));
+        boolean sys = prefs.getBoolean("showSystem", false);
+        showSystem.setChecked(sys);
         showSystem.setOnCheckedChangeListener((b, on) -> {
-            prefs.setShowSystem(on);
-            loadApps();
+            Remote.flag(this, "showSystem", on);
+            loadApps(on);
         });
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
@@ -90,7 +107,12 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 3);
         }
-        loadApps();
+        loadApps(sys);
+    }
+
+    private static Set<String> set(Bundle b, String key) {
+        ArrayList<String> l = b.getStringArrayList(key);
+        return l == null ? new HashSet<>() : new HashSet<>(l);
     }
 
     @Override
@@ -106,13 +128,24 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        adapter.trim(); // drop icons while the screen isn't visible
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN) adapter.trim();
+    }
+
+    @Override
     protected void onDestroy() {
-        adapter.shutdown();
+        adapter.trim();
         super.onDestroy();
     }
 
-    private void loadApps() {
-        boolean showSystem = prefs.showSystem();
+    private void loadApps(boolean showSystem) {
         new Thread(() -> {
             List<AppEntry> apps = AppEntry.loadAll(getApplicationContext(), showSystem);
             runOnUiThread(() -> adapter.setApps(apps));
@@ -122,19 +155,22 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     // ------------------------------------------------------------------ status
 
     private void refresh() {
-        if (BoostVpnService.running) {
-            status.setText(getString(R.string.status_on, BoostVpnService.allowedCount, BoostVpnService.blocked));
+        Bundle s = Remote.status(this);
+        running = s.getBoolean("running");
+        autoClose = s.getBoolean("autoClose");
+        if (running) {
+            status.setText(getString(R.string.status_on, s.getInt("allowed"), s.getLong("blocked")));
+            boost.setText(R.string.boost_off);
             toggle.setText(R.string.toggle_off);
         } else {
             status.setText(R.string.status_off);
+            boost.setText(R.string.boost);
             toggle.setText(R.string.toggle_on);
         }
-        boolean ready = Closer.method() != null;
-        closer.setText(ready ? R.string.closer_ready : R.string.closer_none);
-        closer.setVisibility(ready ? android.view.View.GONE : android.view.View.VISIBLE);
+        closer.setVisibility(autoClose ? View.GONE : View.VISIBLE);
     }
 
-    /** Two steps to turn on auto-close; Android 13+ blocks step 2 for apps installed from a file until step 1. */
+    /** Two steps to turn on auto-close; Android 13+ blocks step 1 for apps installed from a file until step 2. */
     private void setUpCloser() {
         new AlertDialog.Builder(this)
                 .setTitle(R.string.setup_title)
@@ -150,31 +186,33 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     // ------------------------------------------------------------------ actions
 
     @Override
-    public void onAllowedChanged() {
-        BoostVpnService.refresh(this); // apply the new list right away if boost is on
-        refresh();
+    public void onTick(String list, String pkg, boolean on) {
+        Remote.tick(this, list, pkg, on); // applies to the running VPN right away
+        handler.postDelayed(this::refresh, 500);
     }
 
     @Override
     public void onPlay(AppEntry app) {
-        prefs.setAllowed(app.pkg, true);   // the game always keeps its internet
-        adapter.reloadChoices();
-        startBlocking(app.pkg);
+        Remote.tick(this, "allowed", app.pkg, true);   // the game always keeps its internet
+        Bundle prefs = Remote.prefs(this);
+        adapter.setChoices(set(prefs, "allowed"), set(prefs, "keep"), set(prefs, "closeSystem"));
+        startBlocking(app.pkg, true);
     }
 
-    private void startBlocking(String game) {
+    private void startBlocking(String game, boolean close) {
         Intent consent = VpnService.prepare(this);
         if (consent != null) {
             pendingGame = game;
+            pendingClose = close;
             waitingForVpn = true;
             try {
                 startActivityForResult(consent, REQ_VPN);
             } catch (ActivityNotFoundException e) {
-                Toast.makeText(this, "This phone won't let Game Boost create a VPN", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, R.string.no_vpn, Toast.LENGTH_LONG).show();
             }
             return;
         }
-        afterVpnReady(game);
+        afterVpnReady(game, close);
     }
 
     @Override
@@ -183,46 +221,27 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         if (requestCode != REQ_VPN || !waitingForVpn) return;
         waitingForVpn = false;
         if (resultCode == RESULT_OK) {
-            afterVpnReady(pendingGame);
+            afterVpnReady(pendingGame, pendingClose);
         } else {
-            Toast.makeText(this, "Game Boost needs the VPN permission to block internet", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, R.string.need_vpn, Toast.LENGTH_LONG).show();
         }
         pendingGame = null;
     }
 
-    private void afterVpnReady(String game) {
+    private void afterVpnReady(String game, boolean close) {
         BoostVpnService.start(this);
-        if (game != null) closeApps(game);
-        refresh();
+        if (close) closeApps(game);
+        handler.postDelayed(this::refresh, 500);
     }
 
-    /** Closes background apps, then opens the game if there is one. */
+    /** Closes background apps (in the background process), then opens the game if there is one. */
     private void closeApps(String game) {
-        if (game != null && prefs.autoOff() && BoostAccessibility.instance != null) {
-            BoostAccessibility.instance.watch(game);
+        refresh();
+        if (!autoClose && game == null) {
+            Toast.makeText(this, R.string.closer_none_short, Toast.LENGTH_LONG).show();
+            setUpCloser();
+            return;
         }
-        closeApps.setEnabled(false);
-        Closer.close(this, game, (closed, how) -> {
-            closeApps.setEnabled(true);
-            if (how == null) {
-                Toast.makeText(this, R.string.closer_none_short, Toast.LENGTH_LONG).show();
-                setUpCloser();
-            } else {
-                Toast.makeText(this, "Closed " + closed + " app(s)", Toast.LENGTH_SHORT).show();
-            }
-            if (game != null) launch(game);
-            refresh();
-        });
-    }
-
-    private void launch(String pkg) {
-        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
-        if (i == null) return;
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            getApplicationContext().startActivity(i);
-        } catch (RuntimeException e) {
-            Toast.makeText(this, "Couldn't open the game", Toast.LENGTH_SHORT).show();
-        }
+        Remote.close(this, game);
     }
 }

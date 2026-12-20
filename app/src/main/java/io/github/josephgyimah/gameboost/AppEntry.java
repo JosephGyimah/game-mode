@@ -39,9 +39,22 @@ final class AppEntry {
             if (!showSystem && system && !canLaunch) continue;
             out.add(new AppEntry(ai.packageName, String.valueOf(ai.loadLabel(pm)), system, canLaunch));
         }
-        Collator col = Collator.getInstance();
-        out.sort((a, b) -> col.compare(a.label, b.label));
         return out;
+    }
+
+    /** Apps you ticked (any box) first, then A to Z. Sorts the list in place. */
+    static void sortForDisplay(List<AppEntry> apps, Set<String> allowed, Set<String> keep) {
+        sortForDisplay(apps, allowed, keep, java.util.Collections.emptySet());
+    }
+
+    static void sortForDisplay(List<AppEntry> apps, Set<String> allowed, Set<String> keep, Set<String> closeSystem) {
+        Collator col = Collator.getInstance();
+        apps.sort((a, b) -> {
+            boolean ta = allowed.contains(a.pkg) || keep.contains(a.pkg) || closeSystem.contains(a.pkg);
+            boolean tb = allowed.contains(b.pkg) || keep.contains(b.pkg) || closeSystem.contains(b.pkg);
+            if (ta != tb) return ta ? -1 : 1;
+            return col.compare(a.label, b.label);
+        });
     }
 
     static Set<String> launchablePackages(PackageManager pm) {

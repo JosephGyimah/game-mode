@@ -10,12 +10,15 @@ adb shell pm grant $APP android.permission.POST_NOTIFICATIONS || true
 adb shell settings put secure enabled_accessibility_services $APP/$APP.BoostAccessibility
 adb shell settings put secure accessibility_enabled 1
 
+one() {  # $1 = process name; prints PSS and RSS in MB
+  local pid
+  pid=$(adb shell pidof "$1" | tr -d '\r')
+  if [ -z "$pid" ]; then echo "not running"; return; fi
+  adb shell dumpsys meminfo "$pid" | grep -E "^ *TOTAL " | head -1 | awk '{printf "PSS %.1f MB, RSS %.1f MB", $2/1024, $6/1024}'
+}
 measure() {
   sleep "$2"
-  local line
-  line=$(adb shell dumpsys meminfo $APP | grep -E "TOTAL PSS:|^ *TOTAL " | head -1 | tr -s ' ')
-  echo "MEMORY [$1]: $line"
-  adb shell dumpsys meminfo $APP | grep -E "^ *(Java Heap|Native Heap|Code|Stack|Graphics|Private Other|System):" | tr -s ' ' | sed "s/^/MEMORY   /"
+  echo "MEMORY [$1] background part: $(one $APP) | screen: $(one $APP:ui)"
 }
 
 tap_text() {

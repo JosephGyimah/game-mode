@@ -65,9 +65,12 @@ public class BoostVpnService extends VpnService {
         }
     }
 
-    /** Rebuilds the VPN with the latest allowed list, if it's on. */
+    /** Rebuilds the VPN with the latest allowed list, if it's on. Safe to call from any thread. */
     static void refresh(Context c) {
-        if (running) start(c);
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            BoostVpnService s = instance;
+            if (s != null && running && !s.establish()) s.shutDown();
+        });
     }
 
     // ---- service ----

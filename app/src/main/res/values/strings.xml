@@ -5,14 +5,14 @@
     <string name="a11y_desc">Taps Force stop on apps you chose to close, and turns Game Boost off after you leave your game. It only reads the screen while doing that and sends nothing anywhere.</string>
     <string name="channel_name">Game Boost status</string>
     <string name="status_on">Boost is ON. %1$d app(s) online, %2$d packets blocked.</string>
-    <string name="status_off">Boost is off. Tap ▶ next to a game to block other apps\' internet and play.</string>
+    <string name="status_off">Boost is off. Tap BOOST, or ▶ next to a game to boost and play.</string>
     <string name="toggle_off">Turn off blocking</string>
     <string name="toggle_on">Block internet</string>
     <string name="close_apps">Close background apps</string>
     <string name="auto_off">Turn off when I leave the game</string>
     <string name="show_system">Show system apps</string>
     <string name="search_hint">Search apps</string>
-    <string name="legend">Net = keeps internet while boosting.  Keep = never closed.  ▶ = boost and play.</string>
+    <string name="legend">Net = keeps internet.  Keep = never closed.  Close = preinstalled app that auto-close may stop.  ▶ = boost and play.  Ticked apps are at the top.</string>
     <string name="net">Net</string>
     <string name="keep">Keep</string>
     <string name="play">Boost and play</string>
@@ -24,4 +24,10 @@
     <string name="setup_accessibility">Accessibility</string>
     <string name="setup_restricted">App info</string>
     <string name="overlay_title">Closing background apps…</string>
+    <string name="boost">BOOST</string>
+    <string name="boost_off">Turn off boost</string>
+    <string name="close">Close</string>
+    <string name="closed_n">Closed %1$d app(s)</string>
+    <string name="no_vpn">This phone won\'t let Game Boost create a VPN</string>
+    <string name="need_vpn">Game Boost needs the VPN permission to block internet</string>
 </resources>

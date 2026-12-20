@@ -14,7 +14,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Closes background apps with no extra apps needed:
+ * Closes background apps with no extra apps needed. Preinstalled apps are left alone
+ * unless they're on the safe-to-close list (you can change it in the app list).
  * 1. Auto-tap (main way): the accessibility helper opens each app's info page and
  *    taps Force stop for you, behind a "Closing apps" screen.
  * 2. killBackgroundProcesses: only works on Android 13 and older.
@@ -53,11 +54,26 @@ final class Closer {
         }
     }
 
-    /** Your own installed apps that may be running and that you didn't protect. */
+    /** Ticks the default safe-to-close preinstalled apps once, the first time the app runs. */
+    static void seedDefaults(Context c) {
+        Prefs prefs = new Prefs(c);
+        if (prefs.seeded()) return;
+        PackageManager pm = c.getPackageManager();
+        for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+            if (!AppEntry.isSystem(ai) || (ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0) continue;
+            if (CloseLogic.safeSystemApp(ai.packageName, String.valueOf(ai.loadLabel(pm)))) {
+                prefs.setCloseSystem(ai.packageName, true);
+            }
+        }
+        prefs.setSeeded();
+    }
+
+    /** Running apps you didn't protect: your own apps, plus preinstalled ones you chose to close. */
     static List<String> candidates(Context c, String game) {
         PackageManager pm = c.getPackageManager();
         Prefs prefs = new Prefs(c);
         Set<String> skip = CloseLogic.union(prefs.allowed(), prefs.keep());
+        Set<String> closeSystem = prefs.closeSystem();
         skip.add(c.getPackageName());
         if (game != null) skip.add(game);
         addIfNotNull(skip, defaultHome(pm));
@@ -68,7 +84,9 @@ final class Closer {
             boolean system = AppEntry.isSystem(ai);                              // phone's own apps
             boolean stopped = (ai.flags & ApplicationInfo.FLAG_STOPPED) != 0;      // already stopped
             boolean persistent = (ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0;
-            if (!CloseLogic.protectedApp(ai.packageName, system, stopped, persistent, skip)) out.add(ai.packageName);
+            if (!CloseLogic.protectedApp(ai.packageName, system, stopped, persistent, skip, closeSystem)) {
+                out.add(ai.packageName);
+            }
         }
         return out;
     }

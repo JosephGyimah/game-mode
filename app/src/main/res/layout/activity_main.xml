@@ -23,6 +23,17 @@
         android:textColor="#FFFFFF"
         android:textSize="15sp" />
 
+    <Button
+        android:id="@+id/boost"
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:layout_marginTop="10dp"
+        android:backgroundTint="@color/accent"
+        android:text="@string/boost"
+        android:textColor="#0E141B"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

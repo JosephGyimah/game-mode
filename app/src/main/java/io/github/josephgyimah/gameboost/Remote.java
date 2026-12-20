@@ -1,0 +1,43 @@
+package io.github.josephgyimah.gameboost;
+
+import android.content.Context;
+import android.net.Uri;
+import android.os.Bundle;
+
+/** Used by the screen to talk to the background process (see BoostProvider). */
+final class Remote {
+    private Remote() {
+    }
+
+    static Bundle call(Context c, String method, String arg, Bundle extras) {
+        try {
+            Bundle b = c.getContentResolver().call(
+                    Uri.parse("content://" + c.getPackageName() + ".boost"), method, arg, extras);
+            return b != null ? b : new Bundle();
+        } catch (RuntimeException e) {
+            return new Bundle();
+        }
+    }
+
+    static Bundle status(Context c) { return call(c, "status", null, null); }
+
+    static Bundle prefs(Context c) { return call(c, "prefs", null, null); }
+
+    static void tick(Context c, String list, String pkg, boolean on) {
+        Bundle e = new Bundle();
+        e.putString("list", list);
+        e.putBoolean("on", on);
+        call(c, "tick", pkg, e);
+    }
+
+    static void flag(Context c, String name, boolean on) {
+        Bundle e = new Bundle();
+        e.putBoolean(name, on);
+        call(c, "flag", null, e);
+    }
+
+    static void stop(Context c) { call(c, "stop", null, null); }
+
+    /** game may be null: just close background apps. */
+    static void close(Context c, String game) { call(c, "close", game, null); }
+}

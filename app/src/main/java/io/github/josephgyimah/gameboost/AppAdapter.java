@@ -2,6 +2,8 @@ package io.github.josephgyimah.gameboost;
 
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -16,44 +18,60 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** The app list. Icons load on one background thread and are cached. */
+/**
+ * The app list. Ticked apps sort to the top. Icons are drawn once at their small
+ * on-screen size (not kept at full size), cached up to about 2 MB, and dropped
+ * when you leave the screen.
+ */
 final class AppAdapter extends BaseAdapter {
     interface Listener {
-        void onAllowedChanged();
+        /** list is "allowed", "keep" or "closeSystem". */
+        void onTick(String list, String pkg, boolean on);
         void onPlay(AppEntry app);
     }
 
-    private final Prefs prefs;
+    private static final int ICON_CACHE_KB = 2 * 1024;
+
     private final Listener listener;
     private final LayoutInflater inflater;
     private final PackageManager pm;
-    private final ExecutorService iconLoader = Executors.newSingleThreadExecutor();
+    private final int iconPx;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final LruCache<String, Drawable> icons = new LruCache<>(120);
+    private final LruCache<String, Bitmap> icons = new LruCache<String, Bitmap>(ICON_CACHE_KB) {
+        @Override
+        protected int sizeOf(String key, Bitmap b) {
+            return b.getAllocationByteCount() / 1024;
+        }
+    };
+    private ExecutorService iconLoader;
 
     private List<AppEntry> all = new ArrayList<>();
     private List<AppEntry> shown = new ArrayList<>();
     private String query = "";
-    private Set<String> allowed;
-    private Set<String> keep;
+    private Set<String> allowed = new HashSet<>();
+    private Set<String> keep = new HashSet<>();
+    private Set<String> closeSystem = new HashSet<>();
+    private final String keepLabel, closeLabel;
 
-    AppAdapter(Context ctx, Prefs prefs, Listener listener) {
-        this.prefs = prefs;
+    AppAdapter(Context ctx, Listener listener) {
         this.listener = listener;
         this.inflater = LayoutInflater.from(ctx);
         this.pm = ctx.getPackageManager();
-        reloadChoices();
+        this.iconPx = Math.round(40 * ctx.getResources().getDisplayMetrics().density);
+        keepLabel = ctx.getString(R.string.keep);
+        closeLabel = ctx.getString(R.string.close);
     }
 
     void setApps(List<AppEntry> apps) {
-        all = apps;
-        applyFilter();
+        all = new ArrayList<>(apps);
+        resort();
     }
 
     void filter(String q) {
@@ -61,14 +79,26 @@ final class AppAdapter extends BaseAdapter {
         applyFilter();
     }
 
-    void reloadChoices() {
-        allowed = prefs.allowed();
-        keep = prefs.keep();
-        notifyDataSetChanged();
+    /** New ticks (for example after ▶ allowed a game); ticked apps move up. */
+    void setChoices(Set<String> allowed, Set<String> keep, Set<String> closeSystem) {
+        this.allowed = new HashSet<>(allowed);
+        this.keep = new HashSet<>(keep);
+        this.closeSystem = new HashSet<>(closeSystem);
+        resort();
     }
 
-    void shutdown() {
-        iconLoader.shutdownNow();
+    /** Frees icon memory; called when the screen is hidden. */
+    void trim() {
+        icons.evictAll();
+        if (iconLoader != null) {
+            iconLoader.shutdownNow();
+            iconLoader = null;
+        }
+    }
+
+    private void resort() {
+        AppEntry.sortForDisplay(all, allowed, keep, closeSystem);
+        applyFilter();
     }
 
     private void applyFilter() {
@@ -118,18 +148,21 @@ final class AppAdapter extends BaseAdapter {
         h.net.setOnCheckedChangeListener(null);
         h.net.setChecked(allowed.contains(app.pkg));
         h.net.setOnCheckedChangeListener((b, on) -> {
-            prefs.setAllowed(app.pkg, on);
             if (on) allowed.add(app.pkg); else allowed.remove(app.pkg);
-            listener.onAllowedChanged();
+            listener.onTick("allowed", app.pkg, on);
+            resort();
         });
 
-        // System apps are never closed, so "Keep" only matters for your own apps.
-        h.keep.setVisibility(app.system ? View.INVISIBLE : View.VISIBLE);
+        // Your apps: "Keep" = never close. Preinstalled apps are never closed unless you tick "Close".
+        Set<String> second = app.system ? closeSystem : keep;
+        String list = app.system ? "closeSystem" : "keep";
+        h.keep.setText(app.system ? closeLabel : keepLabel);
         h.keep.setOnCheckedChangeListener(null);
-        h.keep.setChecked(keep.contains(app.pkg));
+        h.keep.setChecked(second.contains(app.pkg));
         h.keep.setOnCheckedChangeListener((b, on) -> {
-            prefs.setKeep(app.pkg, on);
-            if (on) keep.add(app.pkg); else keep.remove(app.pkg);
+            if (on) second.add(app.pkg); else second.remove(app.pkg);
+            listener.onTick(list, app.pkg, on);
+            resort();
         });
 
         h.play.setVisibility(app.launchable ? View.VISIBLE : View.INVISIBLE);
@@ -141,24 +174,33 @@ final class AppAdapter extends BaseAdapter {
 
     private void bindIcon(ImageView v, String pkg) {
         v.setTag(pkg);
-        Drawable cached = icons.get(pkg);
+        Bitmap cached = icons.get(pkg);
         if (cached != null) {
-            v.setImageDrawable(cached);
+            v.setImageBitmap(cached);
             return;
         }
         v.setImageDrawable(null);
-        if (iconLoader.isShutdown()) return;
+        if (iconLoader == null) iconLoader = Executors.newSingleThreadExecutor();
         iconLoader.execute(() -> {
-            Drawable d;
-            try {
-                d = pm.getApplicationIcon(pkg);
-            } catch (PackageManager.NameNotFoundException e) {
-                return;
-            }
+            Bitmap b = smallIcon(pkg);
+            if (b == null) return;
             main.post(() -> {
-                icons.put(pkg, d);
-                if (pkg.equals(v.getTag())) v.setImageDrawable(d);
+                icons.put(pkg, b);
+                if (pkg.equals(v.getTag())) v.setImageBitmap(b);
             });
         });
+    }
+
+    /** Draws the app icon once at list size, so the big original can be freed right away. */
+    private Bitmap smallIcon(String pkg) {
+        try {
+            Drawable d = pm.getApplicationIcon(pkg);
+            Bitmap b = Bitmap.createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888);
+            d.setBounds(0, 0, iconPx, iconPx);
+            d.draw(new Canvas(b));
+            return b;
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return null;
+        }
     }
 }
