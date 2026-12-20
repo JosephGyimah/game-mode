@@ -4,7 +4,8 @@ A tiny Android app (no root) for gaming on the iQOO Z10 Turbo:
 
 - **Blocks internet for every app except your game.** It uses a local VPN that never leaves the phone. Your game is left out of it, so its ping is untouched.
 - **Closes background apps** before you play.
-- **One tap to play:** ▶ next to a game turns blocking on, closes apps, then opens the game. It turns itself off when you leave the game (needs the accessibility helper).
+- **One tap to play:** ▶ next to a game turns blocking on, closes apps, then opens the game. It turns itself off when you leave the game.
+- **No root and no extra apps.** 58 KB, no libraries, sends no data anywhere.
 
 ## Install
 
@@ -12,18 +13,16 @@ A tiny Android app (no root) for gaming on the iQOO Z10 Turbo:
 2. Open it and allow "Install unknown apps" when asked.
 3. Open Game Boost, tap ▶ next to your game, and allow the VPN request once.
 
-## Closing apps: pick one way
+## Closing apps (no extra apps needed)
 
-Android 14 and newer don't let normal apps close other apps, so Game Boost uses one of these:
+Android 14 and newer don't let normal apps close other apps, so Game Boost uses its own **auto-close** helper: it opens each app's App info page and taps **Force stop** for you, behind a "Closing apps 3 of 12" screen. It takes about a second per app, and only closes apps that are actually running.
 
-| Way | Speed | Setup |
-|---|---|---|
-| **Shizuku** (best) | About 1 second, real force stop | Install Shizuku, start it with Wireless debugging. Restart it after each phone reboot. |
-| **Auto-tap** | About 1 second per app, you see Settings flash | Turn on "Game Boost auto-close" in Accessibility. |
+**Turn it on once:** in Game Boost tap the grey "Tap here to turn on auto-close" box →
 
-**Shizuku setup:** install Shizuku (GitHub or Play Store) → Settings → About phone → tap Software version 7 times → Developer options → turn on Wireless debugging → in Shizuku tap **Pair**, enter the code → tap **Start** → in Game Boost tap the grey box and allow it.
+1. **Accessibility** → Game Boost auto-close → on.
+2. If that switch is greyed out: **App info** → ⋮ (top right) → **Allow restricted settings**, then do step 1 again.
 
-**Auto-tap setup:** Settings → Accessibility → Game Boost auto-close → on. If it's greyed out, go to Settings → Apps → Game Boost → ⋮ → **Allow restricted settings** first. If vivo keeps switching it off, allow Game Boost to autostart and run in the background (i Manager / battery settings).
+On iQOO, also let Game Boost run in the background (battery settings) so vivo doesn't switch the helper off.
 
 ## The list
 
@@ -52,18 +51,17 @@ Locally: open the folder in Android Studio and run `assembleRelease` (Gradle 8.1
 Every push runs:
 
 - **Unit tests** for the rules that pick which apps to close (`CloseLogic`).
-- **11 tests on an Android 15 emulator:** blocks internet for other apps, keeps it for allowed apps, applies list changes live, restores internet when turned off, survives 20 quick on/off cycles with no leaked threads, Shizuku force stop, auto-tap force stop on Android 15's App info screen, picks the best way to close apps, turns off after leaving the game, and stays on during a notification pull-down.
+- **11 tests on an Android 15 emulator:** blocks internet for other apps, keeps it for allowed apps, applies list changes live, restores internet when turned off, survives 20 quick on/off cycles with no leaked threads, auto-close force-stops an app (with the cover screen), closes only running apps and finishes fast when there's nothing to close, never closes protected apps, turns off after leaving the game, and stays on during a notification pull-down.
 - **Lint.**
 
-Not covered by the emulator: vivo/iQOO's own Settings screens and battery manager, and real in-game ping. Debug builds log what auto-tap sees (tag `GameBoost`) to help tune it for other phones.
+Not covered by the emulator: vivo/iQOO's own Settings screens and battery manager, and real in-game ping. Debug builds log what auto-close sees (tag `GameBoost`) to help tune it for other phones.
 
 ## Code map
 
 | File | What it does |
 |---|---|
 | `BoostVpnService.java` | The blocking VPN. Sleeps until a blocked app sends something, then drops it. |
-| `Closer.java` | Picks the way to close apps: Shizuku → auto-tap → basic. |
-| `ShellService.java` | Runs under Shizuku with ADB rights; runs `cmd activity force-stop`. |
-| `BoostAccessibility.java` | Auto-tap Force stop, and turning boost off after you leave the game. |
+| `Closer.java` | Picks which apps to close and hands them to auto-close. |
+| `BoostAccessibility.java` | Auto-close (taps Force stop), the cover screen, and turning boost off after you leave the game. |
 | `MainActivity.java` | The screen. |
 | `BoostTile.java` | Quick Settings tile. |
