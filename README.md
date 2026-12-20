@@ -4,8 +4,10 @@ A tiny Android app (no root) for gaming on the iQOO Z10 Turbo:
 
 - **Blocks internet for every app except your game.** It uses a local VPN that never leaves the phone. Your game is left out of it, so its ping is untouched.
 - **Closes background apps** before you play.
-- **One tap to play:** ▶ next to a game turns blocking on, closes apps, then opens the game. It turns itself off when you leave the game.
-- **No root and no extra apps.** 58 KB, no libraries, sends no data anywhere.
+- **BOOST button:** one tap blocks other apps' internet and closes background apps.
+- **One tap to play:** ▶ next to a game does the same, then opens the game. It turns itself off when you leave the game.
+- **Light:** the part that keeps running uses about 11 to 15 MB (measured on an Android 15 emulator). The screen runs separately and ends as soon as you leave it.
+- **No root and no extra apps.** About 50 KB, no libraries, sends no data anywhere.
 
 ## Install
 
@@ -26,8 +28,11 @@ On iQOO, also let Game Boost run in the background (battery settings) so vivo do
 
 ## The list
 
+Ticked apps are always at the top.
+
 - **Net:** this app keeps internet while boosting (tick Discord, or Google Play services if your game logs in with Google).
-- **Keep:** this app is never closed (good for WhatsApp, so you still get messages after playing).
+- **Keep** (your apps): never closed (good for WhatsApp, so you still get messages after playing).
+- **Close** (apps that came with the phone): auto-close may stop it. Everything that came with the phone is left alone except these, which are ticked for you: Camera, Global search, vivoshare, ImageAlgoService and GPT Agent. Untick any of them, or tick others under "Show system apps", at your own risk.
 - **▶:** boost and play.
 
 There's also a Quick Settings tile to switch blocking on and off.
@@ -63,5 +68,6 @@ Not covered by the emulator: vivo/iQOO's own Settings screens and battery manage
 | `BoostVpnService.java` | The blocking VPN. Sleeps until a blocked app sends something, then drops it. |
 | `Closer.java` | Picks which apps to close and hands them to auto-close. |
 | `BoostAccessibility.java` | Auto-close (taps Force stop), the cover screen, and turning boost off after you leave the game. |
-| `MainActivity.java` | The screen. |
+| `MainActivity.java` | The screen (runs in its own `:ui` process). |
+| `BoostProvider.java` / `Remote.java` | How the screen talks to the background part. |
 | `BoostTile.java` | Quick Settings tile. |
