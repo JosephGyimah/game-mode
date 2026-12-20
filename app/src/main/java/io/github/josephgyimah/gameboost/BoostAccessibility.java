@@ -38,7 +38,10 @@ public class BoostAccessibility extends AccessibilityService {
     static volatile BoostAccessibility instance;
     private static final String TAG = "GameBoost";
 
+    /** Give up on one app after this long with no progress... */
     private static final long STEP_TIMEOUT_MS = 3500;
+    /** ...but keep waiting up to this long while a slow App info page is still loading. */
+    private static final long PAGE_MAX_MS = 12000;
     /** How long you can be away from the game before blocking turns off. Tests shorten it. */
     static volatile long leaveGraceMs = 20000;
 
@@ -51,6 +54,7 @@ public class BoostAccessibility extends AccessibilityService {
     private String current;
     private String currentLabel;
     private int stage; // 0 = on App info, 1 = waiting for the confirm dialog, 2 = done
+    private long pageOpenedAt;
     private Closer.Done onDone;
     private String[] forceStopLabels;
     private String[] okLabels;
@@ -116,6 +120,9 @@ public class BoostAccessibility extends AccessibilityService {
     private void next() {
         handler.removeCallbacks(stepTimeout);
         if (queue == null) return;
+        // Count the previous app only if Android really shows it as stopped.
+        if (current != null && stage == 2 && isStopped(current)) closed++;
+        current = null;
         if (index >= queue.size()) {
             finishSweep();
             return;
@@ -139,7 +146,24 @@ public class BoostAccessibility extends AccessibilityService {
             handler.post(this::next);
             return;
         }
+        pageOpenedAt = android.os.SystemClock.uptimeMillis();
         handler.postDelayed(stepTimeout, STEP_TIMEOUT_MS);
+    }
+
+    /** The page is still changing (loading), so give it more time, up to PAGE_MAX_MS. */
+    private void stillLoading() {
+        if (android.os.SystemClock.uptimeMillis() - pageOpenedAt < PAGE_MAX_MS) {
+            handler.removeCallbacks(stepTimeout);
+            handler.postDelayed(stepTimeout, STEP_TIMEOUT_MS);
+        }
+    }
+
+    private boolean isStopped(String pkg) {
+        try {
+            return (getPackageManager().getApplicationInfo(pkg, 0).flags & ApplicationInfo.FLAG_STOPPED) != 0;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
     }
 
     private void finishSweep() {
@@ -157,15 +181,24 @@ public class BoostAccessibility extends AccessibilityService {
         AccessibilityNodeInfo root = settingsRoot();
         if (BuildConfig.DEBUG) debugDump(root);
         if (root == null) return;
+        if (current == null) return;
         // Only ever act inside Settings, never on the app being closed.
         if (root.getPackageName() == null || current.contentEquals(root.getPackageName())) return;
         if (stage == 0) {
             // Make sure this page is about the right app before touching anything.
-            if (!hasText(root, currentLabel)) return;
+            if (!hasText(root, currentLabel)) {
+                stillLoading();
+                return;
+            }
             AccessibilityNodeInfo button = findByExactText(root, forceStopLabels);
-            if (button == null) return;
-            if (!button.isEnabled()) {     // greyed out = already stopped
-                next();
+            if (button == null) {
+                stillLoading();
+                return;
+            }
+            if (!button.isEnabled()) {
+                // Greyed out: either already stopped, or the page is still loading.
+                if (isStopped(current)) next();
+                else stillLoading();
                 return;
             }
             if (button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) stage = 1;
@@ -177,7 +210,6 @@ public class BoostAccessibility extends AccessibilityService {
             }
             if (ok != null && ok.isEnabled() && ok.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                 stage = 2;
-                closed++;
                 handler.removeCallbacks(stepTimeout);
                 handler.postDelayed(this::next, 250);
             }

@@ -9,5 +9,5 @@ adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.
 adb logcat -c
 adb shell am instrument -w $APP.test/androidx.test.runner.AndroidJUnitRunner | tee test-output.txt
 adb logcat -d -s GameBoostTest:V GameBoost:V AndroidRuntime:E > logcat.txt || true
-grep -c . logcat.txt; head -c 60000 logcat.txt
+grep -c . logcat.txt; grep -v ' depth' logcat.txt | tail -c 150000
 grep -q "^OK (" test-output.txt
