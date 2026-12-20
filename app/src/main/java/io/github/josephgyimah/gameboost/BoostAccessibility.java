@@ -329,7 +329,7 @@ public class BoostAccessibility extends AccessibilityService {
         return pkg.equals(getPackageName())
                 || pkg.equals("android")
                 || pkg.equals("com.android.systemui")
-                || pkg.startsWith("com.vivo.game")          // iQOO game sidebar
+                || pkg.startsWith("com.vivo.game")          // phone maker's game sidebar
                 || pkg.equals(keyboardPackage());
     }
 

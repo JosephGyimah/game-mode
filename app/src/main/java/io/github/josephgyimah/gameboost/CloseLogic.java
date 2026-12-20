@@ -10,7 +10,7 @@ final class CloseLogic {
     /**
      * Preinstalled apps that are safe to close before gaming: they restart by
      * themselves when needed and don't affect calls, texts, security or the system.
-     * Matched by name (as shown on vivo/iQOO) or by known package names.
+     * Matched by name or by known package names.
      */
     static final Set<String> SAFE_SYSTEM_LABELS = new HashSet<>(Arrays.asList(
             "camera", "global search", "vivoshare", "imagealgoservice", "gpt agent"));

@@ -9,7 +9,7 @@ android {
     defaultConfig {
         applicationId 'io.github.josephgyimah.gameboost'
         minSdk 29          // Android 10+
-        targetSdk 35       // Android 15 (iQOO Z10 Turbo)
+        targetSdk 35       // Android 15
         versionCode 1
         versionName '1.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
