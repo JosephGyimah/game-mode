@@ -115,7 +115,8 @@ public class DeviceTest {
         assertFalse(canConnect());
         inst.runOnMainSync(() -> BoostVpnService.stop(ctx));
         assertTrue(waitFor(() -> !BoostVpnService.running, 5000));
-        SystemClock.sleep(1000);
+        assertTrue("VPN routing stayed after turning off", waitFor(() -> !onVpn(), 8000));
+        SystemClock.sleep(500);
         assertTrue("internet didn't come back", canConnect());
     }
 
@@ -279,7 +280,20 @@ public class DeviceTest {
     private void startVpn() {
         inst.runOnMainSync(() -> BoostVpnService.start(ctx));
         assertTrue("VPN didn't start", waitFor(() -> BoostVpnService.running, 10000));
-        SystemClock.sleep(800); // let routing settle
+        // Wait until Android actually routes this test through the VPN (it updates routing a moment later).
+        boolean routed = waitFor(this::onVpn, 8000);
+        if (BoostVpnService.testIncludeSelf && !new Prefs(ctx).allowed().contains(ctx.getPackageName())) {
+            assertTrue("traffic never moved onto the VPN", routed);
+        }
+        SystemClock.sleep(300);
+    }
+
+    /** Is this app's default network the VPN right now? */
+    private boolean onVpn() {
+        android.net.ConnectivityManager cm = ctx.getSystemService(android.net.ConnectivityManager.class);
+        android.net.Network n = cm.getActiveNetwork();
+        android.net.NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
+        return nc != null && nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
     }
 
     private void startDummy() {
