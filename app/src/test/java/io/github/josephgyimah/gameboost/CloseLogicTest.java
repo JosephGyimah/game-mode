@@ -7,46 +7,11 @@ import static org.junit.Assert.assertTrue;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 import org.junit.Test;
 
 public class CloseLogicTest {
-
-    @Test
-    public void processNamesBecomePackages() {
-        Set<String> s = CloseLogic.packagesFromProcesses(new String[]{
-                "com.whatsapp", "com.whatsapp:pushservice", " com.instagram.android ",
-                "init", "[kworker/0:1]", "zygote64", "/system/bin/surfaceflinger", null, ""});
-        assertEquals(new HashSet<>(Arrays.asList("com.whatsapp", "com.instagram.android")), s);
-    }
-
-    @Test
-    public void onlyRunningCandidatesAreClosed() {
-        List<String> c = Arrays.asList("a.one", "b.two", "c.three");
-        Set<String> running = new HashSet<>(Arrays.asList("b.two", "x.other"));
-        assertEquals(Collections.singletonList("b.two"), CloseLogic.pickTargets(c, running));
-    }
-
-    @Test
-    public void emptyRunningListFallsBackToAllCandidates() {
-        List<String> c = Arrays.asList("a.one", "b.two");
-        assertEquals(c, CloseLogic.pickTargets(c, Collections.emptySet()));
-        assertEquals(c, CloseLogic.pickTargets(c, null));
-    }
-
-    @Test
-    public void packageNamesAreCheckedBeforeTheShell() {
-        assertTrue(CloseLogic.isValidPackage("com.activision.callofduty.shooter"));
-        assertTrue(CloseLogic.isValidPackage("com.dts.freefireth"));
-        assertFalse(CloseLogic.isValidPackage("com.x; reboot"));
-        assertFalse(CloseLogic.isValidPackage("com.x && rm -rf /"));
-        assertFalse(CloseLogic.isValidPackage("noDot"));
-        assertFalse(CloseLogic.isValidPackage("1com.bad"));
-        assertFalse(CloseLogic.isValidPackage("--user"));
-        assertFalse(CloseLogic.isValidPackage(null));
-    }
 
     @Test
     public void protectedAppsAreNeverClosed() {
@@ -60,8 +25,19 @@ public class CloseLogicTest {
     }
 
     @Test
-    public void unionKeepsBothLists() {
-        Set<String> u = CloseLogic.union(Collections.singleton("a.a"), Collections.singleton("b.b"));
+    public void unionKeepsBothListsAndDoesNotChangeThem() {
+        Set<String> a = Collections.singleton("a.a");
+        Set<String> b = Collections.singleton("b.b");
+        Set<String> u = CloseLogic.union(a, b);
         assertEquals(new HashSet<>(Arrays.asList("a.a", "b.b")), u);
+        u.add("c.c"); // must be a fresh, editable set
+        assertEquals(1, a.size());
+    }
+
+    @Test
+    public void progressText() {
+        assertEquals("Closing apps 1 of 12", CloseLogic.progress(0, 12));
+        assertEquals("Closing apps 12 of 12", CloseLogic.progress(11, 12));
+        assertEquals("Closing apps 3 of 3", CloseLogic.progress(5, 3));
     }
 }

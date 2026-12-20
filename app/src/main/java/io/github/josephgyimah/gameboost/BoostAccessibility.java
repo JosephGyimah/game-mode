@@ -7,6 +7,11 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
+import android.graphics.PixelFormat;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.TextView;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -24,8 +29,8 @@ import java.util.Set;
 
 /**
  * Optional helper with two jobs:
- * 1. Without Shizuku, it closes apps the way you would by hand: open App info, tap
- *    Force stop, tap OK. It only does this when you press a button in Game Boost.
+ * 1. It closes apps the way you would by hand: open App info, tap Force stop, tap OK,
+ *    behind a "Closing apps" screen. It only does this when you press a button in Game Boost.
  * 2. It notices when you leave your game and turns blocking off.
  * Normally it only listens for "a new screen opened", which is rare and cheap.
  */
@@ -78,6 +83,7 @@ public class BoostAccessibility extends AccessibilityService {
 
     private void cleanup() {
         handler.removeCallbacksAndMessages(null);
+        hideOverlay();
         if (instance == this) instance = null;
     }
 
@@ -101,7 +107,7 @@ public class BoostAccessibility extends AccessibilityService {
         closed = 0;
         onDone = done;
         listenForContent(true);
-        Toast.makeText(this, "Closing " + queue.size() + " apps…", Toast.LENGTH_SHORT).show();
+        showOverlay();
         next();
     }
 
@@ -114,6 +120,7 @@ public class BoostAccessibility extends AccessibilityService {
             finishSweep();
             return;
         }
+        updateOverlay();
         current = queue.get(index++);
         currentLabel = labelOf(current);
         stage = 0;
@@ -139,6 +146,7 @@ public class BoostAccessibility extends AccessibilityService {
         handler.removeCallbacks(stepTimeout);
         queue = null;
         listenForContent(false);
+        hideOverlay();
         performGlobalAction(GLOBAL_ACTION_BACK); // leave the last App info page
         Closer.Done d = onDone;
         onDone = null;
@@ -146,7 +154,7 @@ public class BoostAccessibility extends AccessibilityService {
     }
 
     private void step() {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
+        AccessibilityNodeInfo root = settingsRoot();
         if (BuildConfig.DEBUG) debugDump(root);
         if (root == null) return;
         // Only ever act inside Settings, never on the app being closed.
@@ -174,6 +182,66 @@ public class BoostAccessibility extends AccessibilityService {
                 handler.postDelayed(this::next, 250);
             }
         }
+    }
+
+    /** The screen to read: normally the active window; if you touched our cover screen, the app window under it. */
+    private AccessibilityNodeInfo settingsRoot() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root != null && !getPackageName().contentEquals(String.valueOf(root.getPackageName()))) return root;
+        try {
+            for (AccessibilityWindowInfo w : getWindows()) {
+                if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) return w.getRoot();
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return null;
+    }
+
+    // Cover screen, so you see progress instead of Settings pages flashing past.
+    private View overlay;
+    private TextView overlayText;
+
+    private void showOverlay() {
+        try {
+            TextView t = new TextView(this);
+            t.setGravity(Gravity.CENTER);
+            t.setTextColor(0xFFFFFFFF);
+            t.setTextSize(20);
+            t.setBackgroundColor(0xF20E141B);
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT);
+            getSystemService(WindowManager.class).addView(t, lp);
+            overlay = t;
+            overlayText = t;
+        } catch (RuntimeException e) {
+            overlay = null;   // still works without it, you just see Settings
+            overlayText = null;
+        }
+    }
+
+    private void updateOverlay() {
+        if (overlayText != null && queue != null) {
+            overlayText.setText(getString(R.string.overlay_title) + "\n\n"
+                    + CloseLogic.progress(index, queue.size()));
+        }
+    }
+
+    private void hideOverlay() {
+        if (overlay == null) return;
+        try {
+            getSystemService(WindowManager.class).removeView(overlay);
+        } catch (RuntimeException ignored) {
+        }
+        overlay = null;
+        overlayText = null;
+    }
+
+    /** True while the cover screen is up (for tests). */
+    boolean overlayShowing() {
+        return overlay != null;
     }
 
     // ------------------------------------------------------------------ game watch

@@ -60,6 +60,8 @@ public class DeviceTest {
         // Pre-approve the VPN so no dialog is needed (same as tapping OK once).
         sh("appops set " + ctx.getPackageName() + " ACTIVATE_VPN allow");
         ctx.getSharedPreferences("boost", Context.MODE_PRIVATE).edit().clear().commit();
+        // Never let auto-close stop the test runner itself.
+        new Prefs(ctx).setKeep(inst.getContext().getPackageName(), true);
         BoostVpnService.testIncludeSelf = true;
         Log.i(TAG, "===== " + name.getMethodName());
     }
@@ -153,13 +155,18 @@ public class DeviceTest {
         CountDownLatch done = new CountDownLatch(1);
         AtomicInteger closed = new AtomicInteger(-1);
         AtomicReference<String> how = new AtomicReference<>();
+        AtomicReference<Boolean> coverShown = new AtomicReference<>(false);
         inst.runOnMainSync(() -> BoostAccessibility.instance.sweep(
                 Collections.singletonList(DUMMY), (n, h) -> {
                     closed.set(n);
                     how.set(h);
                     done.countDown();
                 }));
+        inst.runOnMainSync(() -> coverShown.set(BoostAccessibility.instance.overlayShowing()));
         assertTrue("auto-tap never finished", done.await(30, TimeUnit.SECONDS));
+        assertTrue("cover screen wasn't shown while closing", coverShown.get());
+        inst.runOnMainSync(() -> coverShown.set(BoostAccessibility.instance.overlayShowing()));
+        assertFalse("cover screen stayed up after closing", coverShown.get());
         Log.i(TAG, "auto-tap closed " + closed.get());
         assertEquals("auto-tap", how.get());
         assertEquals(1, closed.get());
@@ -179,8 +186,7 @@ public class DeviceTest {
             done.countDown();
         }));
         assertTrue(done.await(60, TimeUnit.SECONDS));
-        String expected = ShizukuShell.granted() ? "Shizuku" : "auto-tap";
-        assertEquals(expected, how.get());
+        assertEquals("auto-tap", how.get());
         assertTrue(waitFor(() -> !isRunning(DUMMY), 5000));
     }
 
@@ -198,6 +204,27 @@ public class DeviceTest {
     }
 
     @Test
+    public void autoTapClosesSeveralAppsAndSkipsStoppedOnes() throws Exception {
+        enableAccessibility();
+        startDummy();
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicInteger closed = new AtomicInteger(-1);
+        inst.runOnMainSync(() -> Closer.close(ctx, null, (n, h) -> {
+            closed.set(n);
+            done.countDown();
+        }));
+        assertTrue(done.await(60, TimeUnit.SECONDS));
+        assertTrue("closed nothing", closed.get() >= 1);
+        assertTrue(waitFor(() -> !isRunning(DUMMY), 5000));
+        // Second run: nothing left to close, and it must finish quickly.
+        CountDownLatch again = new CountDownLatch(1);
+        long t0 = SystemClock.uptimeMillis();
+        inst.runOnMainSync(() -> Closer.close(ctx, null, (n, h) -> again.countDown()));
+        assertTrue(again.await(30, TimeUnit.SECONDS));
+        Log.i(TAG, "second close took " + (SystemClock.uptimeMillis() - t0) + " ms");
+    }
+
+    @Test
     public void staysOnWhileInTheGame() throws Exception {
         enableAccessibility();
         BoostAccessibility.leaveGraceMs = 1500;
@@ -210,36 +237,6 @@ public class DeviceTest {
         sh("cmd statusbar collapse");
         SystemClock.sleep(4000);
         assertTrue("turned off while still in the game", BoostVpnService.running);
-    }
-
-    // ---------------------------------------------------------------- Shizuku (only if CI could start it)
-
-    @Test
-    public void shizukuForceStopsAnApp() throws Exception {
-        // Shizuku hands its connection to apps a moment after they start.
-        waitFor(ShizukuShell::running, 15000);
-        if (ShizukuShell.running() && !ShizukuShell.granted()) {
-            // Same as you tapping "Allow" in Shizuku's pop-up.
-            inst.runOnMainSync(() -> ShizukuShell.requestPermission(7));
-            for (int i = 0; i < 20 && !ShizukuShell.granted(); i++) {
-                SystemClock.sleep(500);
-                tapText("Allow all the time", "Allow");
-            }
-        }
-        Log.i(TAG, "Shizuku running=" + ShizukuShell.running() + " granted=" + ShizukuShell.granted());
-        assumeTrue("Shizuku not running on this emulator", ShizukuShell.granted());
-        startDummy();
-        CountDownLatch got = new CountDownLatch(1);
-        AtomicReference<IShell> shell = new AtomicReference<>();
-        inst.runOnMainSync(() -> ShizukuShell.get(ctx, s -> {
-            shell.set(s);
-            got.countDown();
-        }));
-        assertTrue(got.await(15, TimeUnit.SECONDS));
-        assertTrue("helper didn't start", shell.get() != null);
-        assertTrue(CloseLogic.packagesFromProcesses(shell.get().runningProcesses()).contains(DUMMY));
-        assertEquals(1, shell.get().forceStop(new String[]{DUMMY, "bad; reboot"}));
-        assertTrue(waitFor(() -> !isRunning(DUMMY), 5000));
     }
 
     // ---------------------------------------------------------------- helpers

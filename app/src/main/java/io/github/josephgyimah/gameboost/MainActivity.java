@@ -20,14 +20,13 @@ import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.util.List;
+import android.app.AlertDialog;
+import android.net.Uri;
 
-import rikka.shizuku.Shizuku;
+import java.util.List;
 
 public class MainActivity extends Activity implements AppAdapter.Listener {
     private static final int REQ_VPN = 1;
-    private static final int REQ_SHIZUKU = 2;
-    private static final String SHIZUKU_PKG = "moe.shizuku.privileged.api";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Prefs prefs;
@@ -47,10 +46,6 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         }
     };
 
-    private final Shizuku.OnRequestPermissionResultListener shizukuResult =
-            (code, result) -> runOnUiThread(this::refresh);
-    private final Shizuku.OnBinderReceivedListener shizukuUp = () -> runOnUiThread(this::refresh);
-    private final Shizuku.OnBinderDeadListener shizukuDown = () -> runOnUiThread(this::refresh);
 
     @Override
     protected void onCreate(Bundle state) {
@@ -91,13 +86,6 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
             @Override public void afterTextChanged(Editable s) { }
         });
 
-        try {
-            Shizuku.addRequestPermissionResultListener(shizukuResult);
-            Shizuku.addBinderReceivedListenerSticky(shizukuUp);
-            Shizuku.addBinderDeadListener(shizukuDown);
-        } catch (Throwable ignored) {
-        }
-
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 3);
@@ -119,12 +107,6 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
 
     @Override
     protected void onDestroy() {
-        try {
-            Shizuku.removeRequestPermissionResultListener(shizukuResult);
-            Shizuku.removeBinderReceivedListener(shizukuUp);
-            Shizuku.removeBinderDeadListener(shizukuDown);
-        } catch (Throwable ignored) {
-        }
         adapter.shutdown();
         super.onDestroy();
     }
@@ -147,34 +129,22 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
             status.setText(R.string.status_off);
             toggle.setText(R.string.toggle_on);
         }
-        String how = Closer.method();
-        if ("Shizuku".equals(how)) {
-            closer.setText(R.string.closer_shizuku);
-        } else if (ShizukuShell.running()) {
-            closer.setText(R.string.closer_allow);
-        } else if ("auto-tap".equals(how)) {
-            closer.setText(R.string.closer_autotap);
-        } else {
-            closer.setText(R.string.closer_none);
-        }
+        boolean ready = Closer.method() != null;
+        closer.setText(ready ? R.string.closer_ready : R.string.closer_none);
+        closer.setVisibility(ready ? android.view.View.GONE : android.view.View.VISIBLE);
     }
 
+    /** Two steps to turn on auto-close; Android 13+ blocks step 2 for apps installed from a file until step 1. */
     private void setUpCloser() {
-        if (ShizukuShell.running()) {
-            if (!ShizukuShell.granted()) ShizukuShell.requestPermission(REQ_SHIZUKU);
-            else Toast.makeText(this, "Shizuku is ready", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        Intent shizuku = getPackageManager().getLaunchIntentForPackage(SHIZUKU_PKG);
-        if (shizuku != null) {
-            Toast.makeText(this, "In Shizuku, tap Start (Wireless debugging), then come back",
-                    Toast.LENGTH_LONG).show();
-            startActivity(shizuku);
-        } else {
-            Toast.makeText(this, "Install Shizuku for the fast way, or turn on "
-                    + "\"Game Boost auto-close\" here", Toast.LENGTH_LONG).show();
-            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.setup_title)
+                .setMessage(R.string.setup_message)
+                .setPositiveButton(R.string.setup_accessibility,
+                        (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNeutralButton(R.string.setup_restricted,
+                        (d, w) -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", getPackageName(), null))))
+                .show();
     }
 
     // ------------------------------------------------------------------ actions
@@ -235,7 +205,8 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         Closer.close(this, game, (closed, how) -> {
             closeApps.setEnabled(true);
             if (how == null) {
-                Toast.makeText(this, "Set up Shizuku or auto-tap to close apps", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.closer_none_short, Toast.LENGTH_LONG).show();
+                setUpCloser();
             } else {
                 Toast.makeText(this, "Closed " + closed + " app(s)", Toast.LENGTH_SHORT).show();
             }

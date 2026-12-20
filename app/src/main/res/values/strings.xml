@@ -8,10 +8,6 @@
     <string name="status_off">Boost is off. Tap ▶ next to a game to block other apps\' internet and play.</string>
     <string name="toggle_off">Turn off blocking</string>
     <string name="toggle_on">Block internet</string>
-    <string name="closer_shizuku">Closing apps: Shizuku is ready (full force stop, about a second).</string>
-    <string name="closer_allow">Shizuku is running. Tap here and allow Game Boost to use it.</string>
-    <string name="closer_autotap">Closing apps: auto-tap is on (taps Force stop for you, slower). Tap here to set up Shizuku for the fast way.</string>
-    <string name="closer_none">Closing apps isn\'t set up yet. Tap here: Android 15 only lets apps close other apps through Shizuku or the accessibility helper.</string>
     <string name="close_apps">Close background apps</string>
     <string name="auto_off">Turn off when I leave the game</string>
     <string name="show_system">Show system apps</string>
@@ -20,4 +16,12 @@
     <string name="net">Net</string>
     <string name="keep">Keep</string>
     <string name="play">Boost and play</string>
+    <string name="closer_ready">Auto-close is on.</string>
+    <string name="closer_none">Tap here to turn on auto-close. Android 15 only lets Game Boost close other apps through its accessibility helper (about a second per app).</string>
+    <string name="closer_none_short">Turn on auto-close to close apps</string>
+    <string name="setup_title">Turn on auto-close</string>
+    <string name="setup_message">1. Tap \"Accessibility\" and turn on \"Game Boost auto-close\".\n\n2. If it\'s greyed out, tap \"App info\", then ⋮ (top right) → \"Allow restricted settings\", and try step 1 again.\n\nOn iQOO, also allow Game Boost to run in the background so it stays on.</string>
+    <string name="setup_accessibility">Accessibility</string>
+    <string name="setup_restricted">App info</string>
+    <string name="overlay_title">Closing background apps…</string>
 </resources>

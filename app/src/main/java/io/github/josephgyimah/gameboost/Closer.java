@@ -7,20 +7,17 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.Build;
-import android.os.Handler;
-import android.os.Looper;
 import android.provider.Settings;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
- * Closes background apps the strongest way available, in this order:
- * 1. Shizuku: real force stop with shell rights, about a second for everything.
- * 2. Auto-tap: the accessibility helper opens each app's info page and taps Force stop.
- * 3. killBackgroundProcesses: only works on Android 13 and older.
+ * Closes background apps with no extra apps needed:
+ * 1. Auto-tap (main way): the accessibility helper opens each app's info page and
+ *    taps Force stop for you, behind a "Closing apps" screen.
+ * 2. killBackgroundProcesses: only works on Android 13 and older.
  */
 final class Closer {
     interface Done {
@@ -28,14 +25,11 @@ final class Closer {
         void done(int closed, String how);
     }
 
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
-
     private Closer() {
     }
 
     /** Which way will be used, or null if none is set up. */
     static String method() {
-        if (ShizukuShell.granted()) return "Shizuku";
         if (BoostAccessibility.instance != null) return "auto-tap";
         if (Build.VERSION.SDK_INT < 34) return "basic";
         return null;
@@ -44,34 +38,6 @@ final class Closer {
     static void close(Context context, String game, Done done) {
         Context c = context.getApplicationContext();
         List<String> candidates = candidates(c, game);
-        if (!ShizukuShell.granted()) {
-            fallback(c, candidates, done);
-            return;
-        }
-        ShizukuShell.get(c, shell -> {
-            if (shell == null) {
-                fallback(c, candidates, done);
-                return;
-            }
-            new Thread(() -> {
-                int n;
-                try {
-                    Set<String> running = CloseLogic.packagesFromProcesses(shell.runningProcesses());
-                    List<String> targets = CloseLogic.pickTargets(candidates, running);
-                    n = shell.forceStop(targets.toArray(new String[0]));
-                } catch (Exception e) {
-                    n = -1;
-                }
-                int result = n;
-                MAIN.post(() -> {
-                    if (result < 0) fallback(c, candidates, done);
-                    else done.done(result, "Shizuku");
-                });
-            }, "boost-close").start();
-        });
-    }
-
-    private static void fallback(Context c, List<String> candidates, Done done) {
         BoostAccessibility a = BoostAccessibility.instance;
         if (a != null) {
             a.sweep(candidates, done);
@@ -96,7 +62,6 @@ final class Closer {
         if (game != null) skip.add(game);
         addIfNotNull(skip, defaultHome(pm));
         addIfNotNull(skip, defaultKeyboard(c));
-        skip.add("moe.shizuku.privileged.api"); // never stop Shizuku itself
 
         List<String> out = new ArrayList<>();
         for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
