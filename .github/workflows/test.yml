@@ -20,7 +20,7 @@ jobs:
           gradle-version: '8.14.3'
 
       - name: Unit tests, lint and test builds
-        run: gradle --no-daemon testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest :dummy:assembleDebug
+        run: gradle --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease assembleDebugAndroidTest :dummy:assembleDebug
 
       - name: Lint summary
         if: always()
@@ -40,7 +40,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash ci/emulator-tests.sh
+          script: bash ci/emulator-tests.sh; rc=$?; bash ci/measure-memory.sh; exit $rc
 
       - name: Upload reports
         if: always()
