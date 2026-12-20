@@ -22,5 +22,6 @@ fi
 
 adb logcat -c
 adb shell am instrument -w $APP.test/androidx.test.runner.AndroidJUnitRunner | tee test-output.txt
-adb logcat -d -s GameBoostTest:V AndroidRuntime:E | tee logcat.txt || true
+adb logcat -d -s GameBoostTest:V GameBoost:V AndroidRuntime:E > logcat.txt || true
+grep -c . logcat.txt; head -c 60000 logcat.txt
 grep -q "^OK (" test-output.txt

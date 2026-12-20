@@ -210,7 +210,15 @@ public class DeviceTest {
     @Test
     public void shizukuForceStopsAnApp() throws Exception {
         // Shizuku hands its connection to apps a moment after they start.
-        waitFor(ShizukuShell::granted, 15000);
+        waitFor(ShizukuShell::running, 15000);
+        if (ShizukuShell.running() && !ShizukuShell.granted()) {
+            // Same as you tapping "Allow" in Shizuku's pop-up.
+            inst.runOnMainSync(() -> ShizukuShell.requestPermission(7));
+            for (int i = 0; i < 20 && !ShizukuShell.granted(); i++) {
+                SystemClock.sleep(500);
+                tapText("Allow all the time", "Allow");
+            }
+        }
         Log.i(TAG, "Shizuku running=" + ShizukuShell.running() + " granted=" + ShizukuShell.granted());
         assumeTrue("Shizuku not running on this emulator", ShizukuShell.granted());
         startDummy();
@@ -248,6 +256,20 @@ public class DeviceTest {
         sh("settings put secure enabled_accessibility_services " + svc);
         sh("settings put secure accessibility_enabled 1");
         assertTrue("accessibility helper didn't start", waitFor(() -> BoostAccessibility.instance != null, 15000));
+    }
+
+    private void tapText(String... words) {
+        android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        if (root == null) return;
+        for (String w : words) {
+            for (android.view.accessibility.AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(w)) {
+                if (n.getText() != null && n.getText().toString().equalsIgnoreCase(w)) {
+                    android.view.accessibility.AccessibilityNodeInfo c = n;
+                    while (c != null && !c.isClickable()) c = c.getParent();
+                    if (c != null && c.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return;
+                }
+            }
+        }
     }
 
     private boolean isRunning(String pkg) {

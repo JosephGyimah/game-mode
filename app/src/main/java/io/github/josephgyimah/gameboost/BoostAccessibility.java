@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -30,6 +31,7 @@ import java.util.Set;
  */
 public class BoostAccessibility extends AccessibilityService {
     static volatile BoostAccessibility instance;
+    private static final String TAG = "GameBoost";
 
     private static final long STEP_TIMEOUT_MS = 3500;
     /** How long you can be away from the game before blocking turns off. Tests shorten it. */
@@ -145,6 +147,7 @@ public class BoostAccessibility extends AccessibilityService {
 
     private void step() {
         AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (BuildConfig.DEBUG) debugDump(root);
         if (root == null) return;
         if (stage == 0) {
             // Make sure this page is about the right app before touching anything.
@@ -182,7 +185,9 @@ public class BoostAccessibility extends AccessibilityService {
 
     private final Runnable leftGame = () -> {
         if (game == null) return;
-        if (gameOnTop()) return;         // came back, or only an overlay was shown
+        boolean onTop = gameOnTop();
+        if (BuildConfig.DEBUG) Log.d(TAG, "leftGame check, game on top=" + onTop);
+        if (onTop) return;               // came back, or only an overlay was shown
         game = null;
         if (BoostVpnService.running) {
             BoostVpnService.stop(this);
@@ -191,6 +196,7 @@ public class BoostAccessibility extends AccessibilityService {
     };
 
     private void onScreenChanged(String pkg) {
+        if (BuildConfig.DEBUG) Log.d(TAG, "screen " + pkg + " game=" + game + " seen=" + seenGame);
         if (game == null) return;
         if (pkg.equals(game)) {
             seenGame = true;
@@ -226,6 +232,8 @@ public class BoostAccessibility extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
+        if (BuildConfig.DEBUG) Log.d(TAG, "event " + AccessibilityEvent.eventTypeToString(e.getEventType())
+                + " pkg=" + e.getPackageName() + " cls=" + e.getClassName() + " sweeping=" + (queue != null));
         if (queue != null) {
             step();
             return;
@@ -303,6 +311,22 @@ public class BoostAccessibility extends AccessibilityService {
             }
         }
         return null;
+    }
+
+    /** Debug builds only: logs what the helper sees, to tune it for other phones. */
+    private void debugDump(AccessibilityNodeInfo root) {
+        Log.d(TAG, "step stage=" + stage + " app=" + currentLabel + " root=" + (root == null ? null : root.getPackageName()));
+        if (root != null) dumpNode(root, 0);
+    }
+
+    private static void dumpNode(AccessibilityNodeInfo n, int depth) {
+        if (n == null || depth > 25) return;
+        CharSequence t = n.getText();
+        if (t != null || n.isClickable()) {
+            Log.d(TAG, "  ".repeat(Math.min(depth, 10)) + n.getClassName() + " text=" + t
+                    + " id=" + n.getViewIdResourceName() + " click=" + n.isClickable() + " enabled=" + n.isEnabled());
+        }
+        for (int i = 0; i < n.getChildCount(); i++) dumpNode(n.getChild(i), depth + 1);
     }
 
     private static AccessibilityNodeInfo clickable(AccessibilityNodeInfo n) {
