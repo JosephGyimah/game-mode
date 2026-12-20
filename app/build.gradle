@@ -1,0 +1,63 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'io.github.josephgyimah.gameboost'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.josephgyimah.gameboost'
+        minSdk 29          // Android 10+
+        targetSdk 35       // Android 15 (iQOO Z10 Turbo)
+        versionCode 1
+        versionName '1.0'
+    }
+
+    // Personal-use signing key, committed so every build can update the
+    // installed app. Swap it for a private key before sharing the app widely.
+    signingConfigs {
+        release {
+            storeFile file('gameboost-key.p12')
+            storeType 'pkcs12'
+            storePassword 'gameboost'
+            keyAlias 'gameboost'
+            keyPassword 'gameboost'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.release
+        }
+    }
+
+    buildFeatures {
+        aidl true          // IShell.aidl, the Shizuku helper's interface
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+
+    dependenciesInfo {
+        includeInApk false
+        includeInBundle false
+    }
+}
+dependencies {
+    // Shizuku: optional shell-level access (via Wireless debugging) for real force stop.
+    // These are the only libraries, and they are tiny.
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+}

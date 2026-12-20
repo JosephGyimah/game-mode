@@ -1,0 +1,314 @@
+package io.github.josephgyimah.gameboost;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Resources;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Optional helper with two jobs:
+ * 1. Without Shizuku, it closes apps the way you would by hand: open App info, tap
+ *    Force stop, tap OK. It only does this when you press a button in Game Boost.
+ * 2. It notices when you leave your game and turns blocking off.
+ * Normally it only listens for "a new screen opened", which is rare and cheap.
+ */
+public class BoostAccessibility extends AccessibilityService {
+    static volatile BoostAccessibility instance;
+
+    private static final long STEP_TIMEOUT_MS = 3500;
+    private static final long LEAVE_GRACE_MS = 20000;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    // Closing apps
+    private List<String> queue;
+    private int index;
+    private int closed;
+    private String current;
+    private String currentLabel;
+    private int stage; // 0 = on App info, 1 = waiting for the confirm dialog, 2 = done
+    private Closer.Done onDone;
+    private String[] forceStopLabels;
+    private String[] okLabels;
+
+    // Watching the game
+    private String game;
+    private boolean seenGame;
+
+    @Override
+    protected void onServiceConnected() {
+        instance = this;
+        forceStopLabels = labels(new String[]{"force_stop"},
+                "Force stop", "Force Stop", "Stop", "强行停止", "结束运行", "強制停止");
+        okLabels = labels(new String[]{"dlg_ok"},
+                getString(android.R.string.ok), "OK", "确定", "Force stop");
+        listenForContent(false);
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        cleanup();
+        return super.onUnbind(intent);
+    }
+
+    @Override
+    public void onDestroy() {
+        cleanup();
+        super.onDestroy();
+    }
+
+    private void cleanup() {
+        handler.removeCallbacksAndMessages(null);
+        if (instance == this) instance = null;
+    }
+
+    @Override
+    public void onInterrupt() {
+    }
+
+    // ------------------------------------------------------------------ closing
+
+    void sweep(List<String> packages, Closer.Done done) {
+        if (queue != null) {           // already closing apps
+            done.done(0, "auto-tap");
+            return;
+        }
+        if (packages.isEmpty()) {
+            done.done(0, "auto-tap");
+            return;
+        }
+        queue = new ArrayList<>(packages);
+        index = 0;
+        closed = 0;
+        onDone = done;
+        listenForContent(true);
+        Toast.makeText(this, "Closing " + queue.size() + " apps…", Toast.LENGTH_SHORT).show();
+        next();
+    }
+
+    private final Runnable stepTimeout = this::next;
+
+    private void next() {
+        handler.removeCallbacks(stepTimeout);
+        if (queue == null) return;
+        if (index >= queue.size()) {
+            finishSweep();
+            return;
+        }
+        current = queue.get(index++);
+        currentLabel = labelOf(current);
+        stage = 0;
+        if (currentLabel == null) {     // uninstalled meanwhile
+            handler.post(this::next);
+            return;
+        }
+        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", current, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_NO_ANIMATION
+                        | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        try {
+            startActivity(i);
+        } catch (RuntimeException e) {
+            handler.post(this::next);
+            return;
+        }
+        handler.postDelayed(stepTimeout, STEP_TIMEOUT_MS);
+    }
+
+    private void finishSweep() {
+        handler.removeCallbacks(stepTimeout);
+        queue = null;
+        listenForContent(false);
+        performGlobalAction(GLOBAL_ACTION_BACK); // leave the last App info page
+        Closer.Done d = onDone;
+        onDone = null;
+        if (d != null) d.done(closed, "auto-tap");
+    }
+
+    private void step() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return;
+        if (stage == 0) {
+            // Make sure this page is about the right app before touching anything.
+            if (!hasText(root, currentLabel)) return;
+            AccessibilityNodeInfo button = findByExactText(root, forceStopLabels);
+            if (button == null) return;
+            if (!button.isEnabled()) {     // greyed out = already stopped
+                next();
+                return;
+            }
+            if (button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) stage = 1;
+        } else if (stage == 1) {
+            AccessibilityNodeInfo ok = byId(root, "android:id/button1"); // standard dialog "OK"
+            if (ok == null) {
+                if (hasText(root, currentLabel)) return; // dialog not shown yet
+                ok = findByExactText(root, okLabels);
+            }
+            if (ok != null && ok.isEnabled() && ok.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                stage = 2;
+                closed++;
+                handler.removeCallbacks(stepTimeout);
+                handler.postDelayed(this::next, 250);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ game watch
+
+    /** Turn blocking off once you've left this game for a while. */
+    void watch(String gamePackage) {
+        game = gamePackage;
+        seenGame = false;
+        handler.removeCallbacks(leftGame);
+    }
+
+    private final Runnable leftGame = () -> {
+        if (game == null) return;
+        if (gameOnTop()) return;         // came back, or only an overlay was shown
+        game = null;
+        if (BoostVpnService.running) {
+            BoostVpnService.stop(this);
+            Toast.makeText(this, "Game Boost is off", Toast.LENGTH_SHORT).show();
+        }
+    };
+
+    private void onScreenChanged(String pkg) {
+        if (game == null) return;
+        if (pkg.equals(game)) {
+            seenGame = true;
+            handler.removeCallbacks(leftGame);
+            return;
+        }
+        if (!seenGame || ignoredWhileGaming(pkg)) return;
+        handler.removeCallbacks(leftGame);
+        handler.postDelayed(leftGame, LEAVE_GRACE_MS);
+    }
+
+    private boolean ignoredWhileGaming(String pkg) {
+        return pkg.equals(getPackageName())
+                || pkg.equals("android")
+                || pkg.equals("com.android.systemui")
+                || pkg.startsWith("com.vivo.game")          // iQOO game sidebar
+                || pkg.equals(keyboardPackage());
+    }
+
+    private boolean gameOnTop() {
+        try {
+            for (AccessibilityWindowInfo w : getWindows()) {   // top window first
+                if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                AccessibilityNodeInfo r = w.getRoot();
+                return r != null && game.contentEquals(String.valueOf(r.getPackageName()));
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ events
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent e) {
+        if (queue != null) {
+            step();
+            return;
+        }
+        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.getPackageName() != null) {
+            onScreenChanged(e.getPackageName().toString());
+        }
+    }
+
+    /** Only listen to every screen change while closing apps, to save battery. */
+    private void listenForContent(boolean on) {
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info == null) return;
+        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                | (on ? AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED : 0);
+        setServiceInfo(info);
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    /** Button words in your phone's language, read from the Settings app, plus common ones. */
+    private String[] labels(String[] settingsKeys, String... extra) {
+        Set<String> out = new LinkedHashSet<>();
+        try {
+            Context settings = createPackageContext("com.android.settings", 0);
+            Resources r = settings.getResources();
+            for (String key : settingsKeys) {
+                int id = r.getIdentifier(key, "string", "com.android.settings");
+                if (id != 0) out.add(r.getString(id));
+            }
+        } catch (Exception ignored) {
+        }
+        for (String s : extra) if (s != null) out.add(s);
+        return out.toArray(new String[0]);
+    }
+
+    private String labelOf(String pkg) {
+        try {
+            PackageManager pm = getPackageManager();
+            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+            return String.valueOf(ai.loadLabel(pm));
+        } catch (PackageManager.NameNotFoundException e) {
+            return null;
+        }
+    }
+
+    private String keyboardPackage() {
+        String id = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+        if (id == null) return "";
+        int slash = id.indexOf('/');
+        return slash > 0 ? id.substring(0, slash) : id;
+    }
+
+    private static boolean hasText(AccessibilityNodeInfo root, String text) {
+        List<AccessibilityNodeInfo> found = root.findAccessibilityNodeInfosByText(text);
+        return found != null && !found.isEmpty();
+    }
+
+    private static AccessibilityNodeInfo byId(AccessibilityNodeInfo root, String id) {
+        List<AccessibilityNodeInfo> found = root.findAccessibilityNodeInfosByViewId(id);
+        return found == null || found.isEmpty() ? null : clickable(found.get(0));
+    }
+
+    /** A button whose whole text is one of these words (so "Force stop?" titles don't count). */
+    private static AccessibilityNodeInfo findByExactText(AccessibilityNodeInfo root, String[] words) {
+        for (String w : words) {
+            List<AccessibilityNodeInfo> found = root.findAccessibilityNodeInfosByText(w);
+            if (found == null) continue;
+            for (AccessibilityNodeInfo n : found) {
+                CharSequence t = n.getText() != null ? n.getText() : n.getContentDescription();
+                if (t != null && t.toString().trim().equalsIgnoreCase(w)) {
+                    AccessibilityNodeInfo c = clickable(n);
+                    if (c != null) return c;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static AccessibilityNodeInfo clickable(AccessibilityNodeInfo n) {
+        for (int i = 0; n != null && i < 4; i++) {
+            if (n.isClickable()) return n;
+            n = n.getParent();
+        }
+        return null;
+    }
+}

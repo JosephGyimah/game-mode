@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Game Boost</string>
+    <string name="tile_label">Game Boost</string>
+    <string name="a11y_label">Game Boost auto-close</string>
+    <string name="a11y_desc">Taps Force stop on apps you chose to close, and turns Game Boost off after you leave your game. It only reads the screen while doing that and sends nothing anywhere.</string>
+    <string name="channel_name">Game Boost status</string>
+</resources>
