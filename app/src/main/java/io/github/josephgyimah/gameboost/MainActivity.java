@@ -141,24 +141,21 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
 
     private void refresh() {
         if (BoostVpnService.running) {
-            status.setText("Boost is ON. " + BoostVpnService.allowedCount + " app(s) online, "
-                    + BoostVpnService.blocked + " packets blocked.");
-            toggle.setText("Turn off blocking");
+            status.setText(getString(R.string.status_on, BoostVpnService.allowedCount, BoostVpnService.blocked));
+            toggle.setText(R.string.toggle_off);
         } else {
-            status.setText("Boost is off. Tap ▶ next to a game to block other apps' internet and play.");
-            toggle.setText("Block internet");
+            status.setText(R.string.status_off);
+            toggle.setText(R.string.toggle_on);
         }
         String how = Closer.method();
         if ("Shizuku".equals(how)) {
-            closer.setText("Closing apps: Shizuku is ready (full force stop, about a second).");
+            closer.setText(R.string.closer_shizuku);
         } else if (ShizukuShell.running()) {
-            closer.setText("Shizuku is running. Tap here and allow Game Boost to use it.");
+            closer.setText(R.string.closer_allow);
         } else if ("auto-tap".equals(how)) {
-            closer.setText("Closing apps: auto-tap is on (taps Force stop for you, slower). "
-                    + "Tap here to set up Shizuku for the fast way.");
+            closer.setText(R.string.closer_autotap);
         } else {
-            closer.setText("Closing apps isn't set up yet. Tap here: Android 15 only lets apps close "
-                    + "other apps through Shizuku or the accessibility helper.");
+            closer.setText(R.string.closer_none);
         }
     }
 

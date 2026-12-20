@@ -15,15 +15,15 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
-    // Personal-use signing key, committed so every build can update the
-    // installed app. Swap it for a private key before sharing the app widely.
+    // Signing: uses your private key if the SIGNING_* GitHub secrets are set,
+    // otherwise the shared personal-use key in this folder (fine for your own phone).
     signingConfigs {
         release {
-            storeFile file('gameboost-key.p12')
+            storeFile file(System.getenv('SIGNING_KEY_FILE') ?: 'gameboost-key.p12')
             storeType 'pkcs12'
-            storePassword 'gameboost'
-            keyAlias 'gameboost'
-            keyPassword 'gameboost'
+            storePassword System.getenv('SIGNING_PASSWORD') ?: 'gameboost'
+            keyAlias System.getenv('SIGNING_ALIAS') ?: 'gameboost'
+            keyPassword System.getenv('SIGNING_PASSWORD') ?: 'gameboost'
         }
     }
 

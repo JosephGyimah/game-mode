@@ -43,14 +43,14 @@
         android:id="@+id/net"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Net"
+        android:text="@string/net"
         android:textColor="#FFFFFF" />
 
     <CheckBox
         android:id="@+id/keep"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Keep"
+        android:text="@string/keep"
         android:textColor="#FFFFFF" />
 
     <ImageButton
@@ -58,7 +58,7 @@
         android:layout_width="44dp"
         android:layout_height="44dp"
         android:background="?android:attr/selectableItemBackgroundBorderless"
-        android:contentDescription="Boost and play"
+        android:contentDescription="@string/play"
         android:src="@android:drawable/ic_media_play"
         android:tint="@color/accent" />
 </LinearLayout>

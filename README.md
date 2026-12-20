@@ -45,7 +45,17 @@ There's also a Quick Settings tile to switch blocking on and off.
 Pushing to `main` builds the APK on GitHub Actions and puts it on the `latest` release.
 Locally: open the folder in Android Studio and run `assembleRelease` (Gradle 8.14).
 
-`app/gameboost-key.p12` is a personal signing key so updates install over the old app. Make your own before sharing the app widely.
+`app/gameboost-key.p12` is a shared personal-use signing key, so updates install over the old app. Because this repo can be public, anyone could sign an app with it. Before sharing the app widely, make your own key and add it as the GitHub secrets `SIGNING_KEY_B64` (the .p12 file in base64), `SIGNING_PASSWORD` and `SIGNING_ALIAS`. The build then uses your key instead. (Switching keys means uninstalling the old app once.)
+
+## Tests
+
+Every push runs:
+
+- **Unit tests** for the rules that pick which apps to close (`CloseLogic`).
+- **11 tests on an Android 15 emulator:** blocks internet for other apps, keeps it for allowed apps, applies list changes live, restores internet when turned off, survives 20 quick on/off cycles with no leaked threads, Shizuku force stop, auto-tap force stop on Android 15's App info screen, picks the best way to close apps, turns off after leaving the game, and stays on during a notification pull-down.
+- **Lint.**
+
+Not covered by the emulator: vivo/iQOO's own Settings screens and battery manager, and real in-game ping. Debug builds log what auto-tap sees (tag `GameBoost`) to help tune it for other phones.
 
 ## Code map
 

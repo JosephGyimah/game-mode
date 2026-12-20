@@ -26,22 +26,25 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        style="?android:attr/buttonBarStyle"
         android:layout_marginTop="8dp"
         android:orientation="horizontal">
 
         <Button
             android:id="@+id/toggle"
+            style="?android:attr/buttonBarButtonStyle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1" />
 
         <Button
             android:id="@+id/closeApps"
+            style="?android:attr/buttonBarButtonStyle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
-            android:text="Close background apps" />
+            android:text="@string/close_apps" />
     </LinearLayout>
 
     <TextView
@@ -58,21 +61,21 @@
         android:id="@+id/autoOff"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Turn off when I leave the game"
+        android:text="@string/auto_off"
         android:textColor="#FFFFFF" />
 
     <CheckBox
         android:id="@+id/showSystem"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Show system apps"
+        android:text="@string/show_system"
         android:textColor="#FFFFFF" />
 
     <EditText
         android:id="@+id/search"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Search apps"
+        android:hint="@string/search_hint"
         android:importantForAutofill="no"
         android:inputType="text"
         android:singleLine="true"
@@ -84,7 +87,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:layout_marginBottom="4dp"
-        android:text="Net = keeps internet while boosting.  Keep = never closed.  ▶ = boost and play."
+        android:text="@string/legend"
         android:textColor="@color/muted"
         android:textSize="12sp" />
 

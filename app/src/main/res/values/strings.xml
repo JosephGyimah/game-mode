@@ -4,4 +4,20 @@
     <string name="a11y_label">Game Boost auto-close</string>
     <string name="a11y_desc">Taps Force stop on apps you chose to close, and turns Game Boost off after you leave your game. It only reads the screen while doing that and sends nothing anywhere.</string>
     <string name="channel_name">Game Boost status</string>
+    <string name="status_on">Boost is ON. %1$d app(s) online, %2$d packets blocked.</string>
+    <string name="status_off">Boost is off. Tap ▶ next to a game to block other apps\' internet and play.</string>
+    <string name="toggle_off">Turn off blocking</string>
+    <string name="toggle_on">Block internet</string>
+    <string name="closer_shizuku">Closing apps: Shizuku is ready (full force stop, about a second).</string>
+    <string name="closer_allow">Shizuku is running. Tap here and allow Game Boost to use it.</string>
+    <string name="closer_autotap">Closing apps: auto-tap is on (taps Force stop for you, slower). Tap here to set up Shizuku for the fast way.</string>
+    <string name="closer_none">Closing apps isn\'t set up yet. Tap here: Android 15 only lets apps close other apps through Shizuku or the accessibility helper.</string>
+    <string name="close_apps">Close background apps</string>
+    <string name="auto_off">Turn off when I leave the game</string>
+    <string name="show_system">Show system apps</string>
+    <string name="search_hint">Search apps</string>
+    <string name="legend">Net = keeps internet while boosting.  Keep = never closed.  ▶ = boost and play.</string>
+    <string name="net">Net</string>
+    <string name="keep">Keep</string>
+    <string name="play">Boost and play</string>
 </resources>
