@@ -24,8 +24,6 @@ public class BoostProvider extends ContentProvider {
     @Override
     public boolean onCreate() {
         main = new Handler(Looper.getMainLooper());
-        Context c = getContext();
-        new Thread(() -> Closer.seedDefaults(c), "boost-seed").start();
         return true;
     }
 
@@ -42,7 +40,7 @@ public class BoostProvider extends ContentProvider {
                 out.putBoolean("autoClose", BoostAccessibility.instance != null);
                 break;
             case "prefs":
-                Closer.seedDefaults(c); // no-op after the first time
+                out.putBoolean("seeded", p.seeded());
                 out.putStringArrayList("allowed", new ArrayList<>(p.allowed()));
                 out.putStringArrayList("keep", new ArrayList<>(p.keep()));
                 out.putStringArrayList("closeSystem", new ArrayList<>(p.closeSystem()));
@@ -66,6 +64,11 @@ public class BoostProvider extends ContentProvider {
                 if (extras != null) {
                     if (extras.containsKey("autoOff")) p.setAutoOff(extras.getBoolean("autoOff"));
                     if (extras.containsKey("showSystem")) p.setShowSystem(extras.getBoolean("showSystem"));
+                }
+                break;
+            case "seed":
+                if (extras != null && extras.getStringArrayList("safe") != null) {
+                    Closer.seedDefaults(c, extras.getStringArrayList("safe"));
                 }
                 break;
             case "stop":

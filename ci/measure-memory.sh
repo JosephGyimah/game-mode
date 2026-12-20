@@ -29,10 +29,8 @@ tap_text() {
   [ $# -eq 4 ] && adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
 }
 
-sleep 5
-measure "service only, app closed" 3
 adb shell am start -W -n $APP/.MainActivity >/dev/null
-measure "screen open" 8
+measure "screen open (first run)" 8
 for i in 1 2 3 4 5 6; do adb shell input swipe 540 1900 540 700 150; sleep 1; done
 measure "screen open, scrolled whole list" 4
 tap_text "Block internet"
@@ -41,3 +39,9 @@ adb shell input keyevent KEYCODE_HOME
 measure "in background, blocking ON" 10
 adb shell dumpsys activity services $APP | grep -q BoostVpnService && echo "MEMORY   (VPN service is running)"
 measure "in background, blocking ON, after 30 s" 20
+adb shell am start -W -n $APP/.MainActivity >/dev/null
+sleep 4
+tap_text "Turn off blocking"
+sleep 2
+adb shell input keyevent KEYCODE_HOME
+measure "in background, blocking off" 10

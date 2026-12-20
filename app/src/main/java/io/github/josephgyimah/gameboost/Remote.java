@@ -38,6 +38,12 @@ final class Remote {
 
     static void stop(Context c) { call(c, "stop", null, null); }
 
+    static void seed(Context c, java.util.ArrayList<String> safe) {
+        Bundle e = new Bundle();
+        e.putStringArrayList("safe", safe);
+        call(c, "seed", null, e);
+    }
+
     /** game may be null: just close background apps. */
     static void close(Context c, String game) { call(c, "close", game, null); }
 }

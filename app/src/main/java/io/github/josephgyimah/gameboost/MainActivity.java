@@ -37,6 +37,10 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     private static final int REQ_VPN = 1;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private static final Handler UI = new Handler(Looper.getMainLooper());
+    private static final Runnable KILL = () -> android.os.Process.killProcess(android.os.Process.myPid());
+    /** True after we sent you to Settings, so coming back returns to this screen. */
+    private boolean openedSettings;
     private AppAdapter adapter;
     private TextView status, closer;
     private Button boost, toggle, closeApps;
@@ -58,6 +62,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        UI.removeCallbacks(KILL);   // you came back before the old screen was ended
         setContentView(R.layout.activity_main);
 
         status = findViewById(R.id.status);
@@ -118,6 +123,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        openedSettings = false;
         tick.run();
     }
 
@@ -131,6 +137,12 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     protected void onStop() {
         super.onStop();
         adapter.trim(); // drop icons while the screen isn't visible
+        if (!waitingForVpn && !openedSettings && !isChangingConfigurations()) {
+            // The screen has its own process: end it so it uses no memory while you play.
+            // The background part (blocking, auto-close) keeps running.
+            finish();
+            UI.postDelayed(KILL, 500);
+        }
     }
 
     @Override
@@ -147,8 +159,16 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
 
     private void loadApps(boolean showSystem) {
         new Thread(() -> {
+            if (!Remote.prefs(this).getBoolean("seeded")) {
+                // First run: tick the safe-to-close preinstalled apps (Camera, Global search...).
+                Remote.seed(this, Closer.safeSystemApps(getApplicationContext()));
+            }
+            Bundle prefs = Remote.prefs(this);
             List<AppEntry> apps = AppEntry.loadAll(getApplicationContext(), showSystem);
-            runOnUiThread(() -> adapter.setApps(apps));
+            runOnUiThread(() -> {
+                adapter.setChoices(set(prefs, "allowed"), set(prefs, "keep"), set(prefs, "closeSystem"));
+                adapter.setApps(apps);
+            });
         }, "boost-load").start();
     }
 
@@ -175,11 +195,15 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         new AlertDialog.Builder(this)
                 .setTitle(R.string.setup_title)
                 .setMessage(R.string.setup_message)
-                .setPositiveButton(R.string.setup_accessibility,
-                        (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
-                .setNeutralButton(R.string.setup_restricted,
-                        (d, w) -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.fromParts("package", getPackageName(), null))))
+                .setPositiveButton(R.string.setup_accessibility, (d, w) -> {
+                    openedSettings = true;
+                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                })
+                .setNeutralButton(R.string.setup_restricted, (d, w) -> {
+                    openedSettings = true;
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", getPackageName(), null)));
+                })
                 .show();
     }
 

@@ -54,18 +54,30 @@ final class Closer {
         }
     }
 
-    /** Ticks the default safe-to-close preinstalled apps once, the first time the app runs. */
-    static void seedDefaults(Context c) {
-        Prefs prefs = new Prefs(c);
-        if (prefs.seeded()) return;
+    /**
+     * Preinstalled apps on the default safe-to-close list. Reads every app's name, which
+     * is heavy, so the screen does it once (not the always-running background part).
+     */
+    static ArrayList<String> safeSystemApps(Context c) {
         PackageManager pm = c.getPackageManager();
+        ArrayList<String> out = new ArrayList<>();
         for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
             if (!AppEntry.isSystem(ai) || (ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0) continue;
-            if (CloseLogic.safeSystemApp(ai.packageName, String.valueOf(ai.loadLabel(pm)))) {
-                prefs.setCloseSystem(ai.packageName, true);
-            }
+            if (CloseLogic.safeSystemApp(ai.packageName, String.valueOf(ai.loadLabel(pm)))) out.add(ai.packageName);
         }
+        return out;
+    }
+
+    /** Ticks the default safe-to-close preinstalled apps, once. */
+    static void seedDefaults(Context c, List<String> safe) {
+        Prefs prefs = new Prefs(c);
+        if (prefs.seeded()) return;
+        for (String p : safe) prefs.setCloseSystem(p, true);
         prefs.setSeeded();
+    }
+
+    static void seedDefaults(Context c) {
+        seedDefaults(c, safeSystemApps(c));
     }
 
     /** Running apps you didn't protect: your own apps, plus preinstalled ones you chose to close. */

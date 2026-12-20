@@ -219,14 +219,22 @@ public class BoostAccessibility extends AccessibilityService {
     /** The screen to read: normally the active window; if you touched our cover screen, the app window under it. */
     private AccessibilityNodeInfo settingsRoot() {
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root != null && !getPackageName().contentEquals(String.valueOf(root.getPackageName()))) return root;
+        if (root != null && usable(root)) return root;
+        // A pop-up from Android itself (or our cover screen) is on top: read the app window under it.
         try {
             for (AccessibilityWindowInfo w : getWindows()) {
-                if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) return w.getRoot();
+                if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r != null && usable(r)) return r;
             }
         } catch (RuntimeException ignored) {
         }
         return null;
+    }
+
+    private boolean usable(AccessibilityNodeInfo r) {
+        String p = String.valueOf(r.getPackageName());
+        return !p.equals(getPackageName()) && !p.equals("android") && !p.equals("com.android.systemui");
     }
 
     // Cover screen, so you see progress instead of Settings pages flashing past.
