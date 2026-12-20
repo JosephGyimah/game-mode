@@ -50,7 +50,8 @@ public class DeviceTest {
     public void setUp() {
         inst = InstrumentationRegistry.getInstrumentation();
         ctx = inst.getTargetContext();
-        ui = inst.getUiAutomation();
+        // Don't let the test harness switch off accessibility services (ours included).
+        ui = inst.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
         // Pre-approve the VPN so no dialog is needed (same as tapping OK once).
         sh("appops set " + ctx.getPackageName() + " ACTIVATE_VPN allow");
         ctx.getSharedPreferences("boost", Context.MODE_PRIVATE).edit().clear().commit();
@@ -208,6 +209,9 @@ public class DeviceTest {
 
     @Test
     public void shizukuForceStopsAnApp() throws Exception {
+        // Shizuku hands its connection to apps a moment after they start.
+        waitFor(ShizukuShell::granted, 15000);
+        Log.i(TAG, "Shizuku running=" + ShizukuShell.running() + " granted=" + ShizukuShell.granted());
         assumeTrue("Shizuku not running on this emulator", ShizukuShell.granted());
         startDummy();
         CountDownLatch got = new CountDownLatch(1);
@@ -232,9 +236,9 @@ public class DeviceTest {
     }
 
     private void startDummy() {
-        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                .setPackage(DUMMY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        ctx.startActivity(i);
+        Intent i = ctx.getPackageManager().getLaunchIntentForPackage(DUMMY);
+        assertTrue("dummy app isn't installed", i != null);
+        ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         assertTrue("dummy app didn't start", waitFor(() -> isRunning(DUMMY), 10000));
         SystemClock.sleep(1000);
     }

@@ -16,11 +16,11 @@ if [ -n "$SHZ" ]; then
   DIR=$(adb shell pm path moe.shizuku.privileged.api | head -1 | tr -d '\r' | sed 's/^package://; s/base.apk$//')
   adb shell "for f in ${DIR}lib/*/libshizuku.so; do [ -x \$f ] && \$f; done" || true
   sleep 4
-  adb shell pm grant $APP moe.shizuku.manager.permission.API_V23 || true
+  adb shell pm grant $APP moe.shizuku.manager.permission.API_V23 && echo 'Shizuku permission granted'
   adb shell am force-stop moe.shizuku.privileged.api
 fi
 
 adb logcat -c
 adb shell am instrument -w $APP.test/androidx.test.runner.AndroidJUnitRunner | tee test-output.txt
-adb logcat -d -s GameBoostTest:V TestRunner:V AndroidRuntime:E > logcat.txt || true
+adb logcat -d -s GameBoostTest:V AndroidRuntime:E | tee logcat.txt || true
 grep -q "^OK (" test-output.txt

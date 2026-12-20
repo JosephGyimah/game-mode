@@ -99,6 +99,9 @@ public class BoostVpnService extends VpnService {
     }
 
     private boolean establish() {
+        // Makes sure we're still the phone's chosen VPN app (another VPN may have taken over).
+        // Returns non-null only if you have to approve again in the app.
+        if (VpnService.prepare(this) != null) return false;
         Set<String> allowed = new Prefs(this).allowed();
         Builder b = new Builder()
                 .setSession(getString(R.string.app_name))

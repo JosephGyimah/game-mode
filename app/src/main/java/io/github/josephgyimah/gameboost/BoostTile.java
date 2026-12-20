@@ -1,5 +1,6 @@
 package io.github.josephgyimah.gameboost;
 
+import android.annotation.SuppressLint;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.net.VpnService;
@@ -42,6 +43,7 @@ public class BoostTile extends TileService {
         t.updateTile();
     }
 
+    @SuppressLint("StartActivityAndCollapseDeprecated") // old call only used below Android 14
     @SuppressWarnings("deprecation")
     private void openApp() {
         Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
