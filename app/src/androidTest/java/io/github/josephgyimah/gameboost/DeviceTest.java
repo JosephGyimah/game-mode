@@ -19,6 +19,8 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
+import org.junit.rules.TestName;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -42,6 +44,9 @@ public class DeviceTest {
     private static final String TAG = "GameBoostTest";
     private static final String DUMMY = "io.github.josephgyimah.gameboost.dummy";
 
+    @Rule
+    public final TestName name = new TestName();
+
     private Instrumentation inst;
     private Context ctx;
     private UiAutomation ui;
@@ -56,10 +61,12 @@ public class DeviceTest {
         sh("appops set " + ctx.getPackageName() + " ACTIVATE_VPN allow");
         ctx.getSharedPreferences("boost", Context.MODE_PRIVATE).edit().clear().commit();
         BoostVpnService.testIncludeSelf = true;
+        Log.i(TAG, "===== " + name.getMethodName());
     }
 
     @After
     public void tearDown() {
+        if (BoostAccessibility.instance != null) inst.runOnMainSync(() -> BoostAccessibility.instance.watch(null));
         inst.runOnMainSync(() -> BoostVpnService.stop(ctx));
         waitFor(() -> !BoostVpnService.running, 5000);
         BoostVpnService.testIncludeSelf = false;

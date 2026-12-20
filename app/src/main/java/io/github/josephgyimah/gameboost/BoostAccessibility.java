@@ -149,6 +149,8 @@ public class BoostAccessibility extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (BuildConfig.DEBUG) debugDump(root);
         if (root == null) return;
+        // Only ever act inside Settings, never on the app being closed.
+        if (root.getPackageName() == null || current.contentEquals(root.getPackageName())) return;
         if (stage == 0) {
             // Make sure this page is about the right app before touching anything.
             if (!hasText(root, currentLabel)) return;
@@ -178,9 +180,10 @@ public class BoostAccessibility extends AccessibilityService {
 
     /** Turn blocking off once you've left this game for a while. */
     void watch(String gamePackage) {
-        game = gamePackage;
-        seenGame = false;
         handler.removeCallbacks(leftGame);
+        game = gamePackage;
+        // If the game is already open (boost turned on from the tile mid-game), count it as seen.
+        seenGame = gamePackage != null && gameOnTop();
     }
 
     private final Runnable leftGame = () -> {
@@ -287,24 +290,52 @@ public class BoostAccessibility extends AccessibilityService {
         return slash > 0 ? id.substring(0, slash) : id;
     }
 
+    /**
+     * Walks the screen ourselves. Android's own text search misses screens built with
+     * Jetpack Compose, which is what Android 15's App info page uses.
+     */
+    private static List<AccessibilityNodeInfo> allNodes(AccessibilityNodeInfo root) {
+        List<AccessibilityNodeInfo> out = new ArrayList<>();
+        java.util.ArrayDeque<AccessibilityNodeInfo> todo = new java.util.ArrayDeque<>();
+        todo.add(root);
+        while (!todo.isEmpty() && out.size() < 600) {
+            AccessibilityNodeInfo n = todo.poll();
+            out.add(n);
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) todo.add(c);
+            }
+        }
+        return out;
+    }
+
+    private static String textOf(AccessibilityNodeInfo n) {
+        CharSequence t = n.getText() != null ? n.getText() : n.getContentDescription();
+        return t == null ? null : t.toString().trim();
+    }
+
     private static boolean hasText(AccessibilityNodeInfo root, String text) {
-        List<AccessibilityNodeInfo> found = root.findAccessibilityNodeInfosByText(text);
-        return found != null && !found.isEmpty();
+        for (AccessibilityNodeInfo n : allNodes(root)) {
+            String t = textOf(n);
+            if (t != null && t.equalsIgnoreCase(text)) return true;
+        }
+        return false;
     }
 
     private static AccessibilityNodeInfo byId(AccessibilityNodeInfo root, String id) {
-        List<AccessibilityNodeInfo> found = root.findAccessibilityNodeInfosByViewId(id);
-        return found == null || found.isEmpty() ? null : clickable(found.get(0));
+        for (AccessibilityNodeInfo n : allNodes(root)) {
+            if (id.equals(n.getViewIdResourceName())) return clickable(n);
+        }
+        return null;
     }
 
     /** A button whose whole text is one of these words (so "Force stop?" titles don't count). */
     private static AccessibilityNodeInfo findByExactText(AccessibilityNodeInfo root, String[] words) {
+        List<AccessibilityNodeInfo> nodes = allNodes(root);
         for (String w : words) {
-            List<AccessibilityNodeInfo> found = root.findAccessibilityNodeInfosByText(w);
-            if (found == null) continue;
-            for (AccessibilityNodeInfo n : found) {
-                CharSequence t = n.getText() != null ? n.getText() : n.getContentDescription();
-                if (t != null && t.toString().trim().equalsIgnoreCase(w)) {
+            for (AccessibilityNodeInfo n : nodes) {
+                String t = textOf(n);
+                if (t != null && t.equalsIgnoreCase(w)) {
                     AccessibilityNodeInfo c = clickable(n);
                     if (c != null) return c;
                 }
@@ -323,7 +354,7 @@ public class BoostAccessibility extends AccessibilityService {
         if (n == null || depth > 25) return;
         CharSequence t = n.getText();
         if (t != null || n.isClickable()) {
-            Log.d(TAG, "  ".repeat(Math.min(depth, 10)) + n.getClassName() + " text=" + t
+            Log.d(TAG, "depth" + depth + " " + n.getClassName() + " text=" + t
                     + " id=" + n.getViewIdResourceName() + " click=" + n.isClickable() + " enabled=" + n.isEnabled());
         }
         for (int i = 0; i < n.getChildCount(); i++) dumpNode(n.getChild(i), depth + 1);

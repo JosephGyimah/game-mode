@@ -48,6 +48,7 @@ public class BoostVpnService extends VpnService {
 
     private static BoostVpnService instance;
     private Worker worker;
+    private int lastStartId;
 
     // ---- easy calls for the rest of the app ----
 
@@ -74,6 +75,7 @@ public class BoostVpnService extends VpnService {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         instance = this;
+        lastStartId = startId;
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             shutDown();
             return START_NOT_STICKY;
@@ -154,7 +156,8 @@ public class BoostVpnService extends VpnService {
         stopWorker();
         running = false;
         stopForeground(STOP_FOREGROUND_REMOVE);
-        stopSelf();
+        // Only stop if no newer "turn on" arrived meanwhile (quick off-then-on taps).
+        stopSelf(lastStartId);
         updateTile();
     }
 
