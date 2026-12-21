@@ -250,7 +250,7 @@ public class BoostAccessibility extends AccessibilityService {
             t.setGravity(Gravity.CENTER);
             t.setTextColor(0xFFFFFFFF);
             t.setTextSize(20);
-            t.setBackgroundColor(0xF20E141B);
+            t.setBackgroundColor(0xF223252F);
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,

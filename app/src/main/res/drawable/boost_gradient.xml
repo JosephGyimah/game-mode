@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BOOST button: the palette's blue gradient (#012E8A → #0084FF → #D2F5FF). -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#40FFFFFF">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="14dp" />
+            <gradient
+                android:angle="0"
+                android:startColor="#012E8A"
+                android:centerColor="#0084FF"
+                android:endColor="#D2F5FF"
+                android:type="linear" />
+        </shape>
+    </item>
+</ripple>

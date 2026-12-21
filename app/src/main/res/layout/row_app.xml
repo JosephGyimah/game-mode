@@ -69,9 +69,9 @@
         android:layout_height="48dp"
         android:layout_marginStart="52dp"
         android:layout_marginBottom="6dp"
-        android:backgroundTint="@color/accent"
+        android:background="@drawable/boost_gradient"
         android:text="@string/play"
-        android:textColor="#0E141B"
+        android:textColor="#FFFFFF"
         android:textStyle="bold"
         android:visibility="gone" />
 </LinearLayout>

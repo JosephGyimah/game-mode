@@ -1,13 +1,13 @@
 <resources>
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:colorAccent">#7CFF6B</item>
-        <item name="android:colorPrimary">#101826</item>
+        <item name="android:colorAccent">#60AAEF</item>
+        <item name="android:colorPrimary">#23252F</item>
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
     </style>
-    <color name="bg">#0E141B</color>
-    <color name="card">#17212C</color>
-    <color name="accent">#7CFF6B</color>
-    <color name="muted">#9AA7B4</color>
+    <color name="bg">#23252F</color>
+    <color name="card">#3E445C</color>
+    <color name="accent">#60AAEF</color>
+    <color name="muted">#9CD5F6</color>
 </resources>
