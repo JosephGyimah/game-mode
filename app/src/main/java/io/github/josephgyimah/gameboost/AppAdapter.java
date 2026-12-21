@@ -12,8 +12,8 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.Button;
 import android.widget.CheckBox;
-import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -55,6 +55,8 @@ final class AppAdapter extends BaseAdapter {
     private List<AppEntry> all = new ArrayList<>();
     private List<AppEntry> shown = new ArrayList<>();
     private String query = "";
+    /** The one card whose Boost button is showing, or null. */
+    private String expanded;
     private Set<String> allowed = new HashSet<>();
     private Set<String> keep = new HashSet<>();
     private Set<String> closeSystem = new HashSet<>();
@@ -122,7 +124,8 @@ final class AppAdapter extends BaseAdapter {
         ImageView icon;
         TextView name, pkg;
         CheckBox net, keep;
-        ImageButton play;
+        Button play;
+        View card;
     }
 
     @Override
@@ -137,6 +140,7 @@ final class AppAdapter extends BaseAdapter {
             h.net = view.findViewById(R.id.net);
             h.keep = view.findViewById(R.id.keep);
             h.play = view.findViewById(R.id.play);
+            h.card = view.findViewById(R.id.card);
             view.setTag(h);
         } else {
             h = (Holder) view.getTag();
@@ -165,8 +169,19 @@ final class AppAdapter extends BaseAdapter {
             resort();
         });
 
-        h.play.setVisibility(app.launchable ? View.VISIBLE : View.INVISIBLE);
-        h.play.setOnClickListener(v -> listener.onPlay(app));
+        // Tap a card to show its Boost button (only one at a time); tap again to hide it.
+        boolean open = app.launchable && app.pkg.equals(expanded);
+        h.play.setVisibility(open ? View.VISIBLE : View.GONE);
+        h.play.setOnClickListener(v -> {
+            expanded = null;
+            notifyDataSetChanged();
+            listener.onPlay(app);
+        });
+        h.card.setOnClickListener(v -> {
+            if (!app.launchable) return;
+            expanded = app.pkg.equals(expanded) ? null : app.pkg;
+            notifyDataSetChanged();
+        });
 
         bindIcon(h.icon, app.pkg);
         return view;

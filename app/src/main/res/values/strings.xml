@@ -5,17 +5,17 @@
     <string name="a11y_desc">Taps Force stop on apps you chose to close, and turns Game Boost off after you leave your game. It only reads the screen while doing that and sends nothing anywhere.</string>
     <string name="channel_name">Game Boost status</string>
     <string name="status_on">Boost is ON. %1$d app(s) online, %2$d packets blocked.</string>
-    <string name="status_off">Boost is off. Tap BOOST, or ▶ next to a game to boost and play.</string>
+    <string name="status_off">Boost is off. Tap BOOST, or tap a game and then its Boost button.</string>
     <string name="toggle_off">Turn off blocking</string>
     <string name="toggle_on">Block internet</string>
     <string name="close_apps">Close background apps</string>
     <string name="auto_off">Turn off when I leave the game</string>
     <string name="show_system">Show system apps</string>
     <string name="search_hint">Search apps</string>
-    <string name="legend">Net = keeps internet.  Keep = never closed.  Close = preinstalled app that auto-close may stop.  ▶ = boost and play.  Ticked apps are at the top.</string>
+    <string name="legend">Net = keeps internet.  Keep = never closed.  Close = preinstalled app that auto-close may stop.  Tap an app to boost and open it.  Ticked apps are at the top.</string>
     <string name="net">Net</string>
     <string name="keep">Keep</string>
-    <string name="play">Boost and play</string>
+    <string name="play">Boost and open</string>
     <string name="closer_ready">Auto-close is on.</string>
     <string name="closer_none">Tap here to turn on auto-close. Android 15 only lets Game Boost close other apps through its accessibility helper (about a second per app).</string>
     <string name="closer_none_short">Turn on auto-close to close apps</string>

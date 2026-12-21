@@ -3,14 +3,14 @@
 A tiny Android app for gaming. No root, no extra apps, about 50 KB.
 
 - **BOOST:** one tap blocks every app's internet except the ones you allow, and closes background apps.
-- **▶ next to a game:** does the same, then opens the game, and turns itself off when you leave it.
+- **Tap a game, then Boost:** does the same, then opens the game, and turns itself off when you leave it.
 - **No lag added:** allowed apps skip the blocker completely.
 - **Light:** about 11 to 20 MB while running.
 
 ## Install
 
 1. Download `game-boost.apk` from the [latest release](../../releases/tag/latest) and open it on your phone.
-2. Open Game Boost, tap ▶ next to your game (or BOOST), and allow the VPN request once.
+2. Open Game Boost, tap your game and then Boost (or tap BOOST), and allow the VPN request once.
 
 ## Turn on auto-close (once)
 
