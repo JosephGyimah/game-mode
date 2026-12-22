@@ -338,6 +338,7 @@ public class DeviceTest {
         String game = DUMMY + ".d3";
         for (String p : dummies()) start(p);
         openScreen();
+        search("Dummy app 3");
         tap("Dummy app 3");
         tap("Boost and open");
         for (String p : dummies()) if (!p.equals(game)) assertTrue(p + " wasn't closed", waitFor(() -> isStopped(p), 40000));
@@ -387,7 +388,7 @@ public class DeviceTest {
 
     private void openScreen() {
         sh("am start -W -n " + ctx.getPackageName() + "/" + MainActivity.class.getName());
-        assertTrue("app list never showed up", waitFor(() -> node("Dummy app 2") != null || node("Dummy app") != null, 40000));
+        assertTrue("app list never showed up", waitFor(() -> node("Net") != null, 40000));
     }
 
     private boolean isStopped(String pkg) {
@@ -407,9 +408,21 @@ public class DeviceTest {
         android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
         if (root == null) return null;
         for (android.view.accessibility.AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(text)) {
-            if (n.getText() != null && n.getText().toString().equalsIgnoreCase(text)) return n;
+            if (n.getText() != null && n.getText().toString().equalsIgnoreCase(text)
+                    && (!n.isEditable() || n.isShowingHintText())) return n;
         }
         return null;
+    }
+
+    private void search(String text) {
+        android.view.accessibility.AccessibilityNodeInfo box = ui.getRootInActiveWindow()
+                .findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT);
+        if (box == null) box = node("Search apps");
+        assertTrue("no search box", box != null);
+        Bundle b = new Bundle();
+        b.putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+        assertTrue(box.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, b));
+        SystemClock.sleep(500);
     }
 
     /** Taps the thing with exactly this text, like a finger would. */
