@@ -5,8 +5,8 @@ adb root; sleep 3; adb wait-for-device
 adb install -r app/build/outputs/apk/release/app-release.apk
 for f in dummy/build/outputs/apk/*/debug/*.apk; do adb install -r $f >/dev/null; done
 adb shell appops set $APP ACTIVATE_VPN allow; adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
-st() { P=$(adb shell pidof $APP | tr -d '\r'); echo "STAGE $1 | $(adb shell dumpsys meminfo $P | grep -E 'Native Heap|TOTAL ' | head -2 | tr -s ' ' | tr '\n' '|')"
- adb shell cat /proc/$P/smaps | awk -v s="$1" '/^[0-9a-f]+-[0-9a-f]+ /{n=$6} /^Size:/{z=$2} /^Pss:/{if(n ~ /scudo:secondary/ && $2>60) print "STAGE   region", z, "pss", $2}'; }
+st() { P=$(adb shell pidof $APP | tr -d '\r'); echo "STAGE $1 | $(adb shell cat /proc/$P/smaps_rollup | grep -E '^(Rss|Pss|Private_Dirty|Private_Clean):' | tr -s ' ' | tr '\n' ' ')"
+ adb shell cat /proc/$P/smaps | awk '/^[0-9a-f]+-[0-9a-f]+ /{n=$6} /^Size:/{z=$2} /^Pss:/{if(n ~ /scudo:secondary/ && $2>60) print "STAGE   region", z, "pss", $2}'; }
 adb shell am start -W -n $APP/.MainActivity >/dev/null; sleep 5
 CLOSE=$(xy "Close background apps"); BLOCK=$(xy "Block internet")
 st "screen open, helper off"
