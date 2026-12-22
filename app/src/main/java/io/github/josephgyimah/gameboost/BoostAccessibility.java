@@ -97,6 +97,10 @@ public class BoostAccessibility extends AccessibilityService {
     private void cleanup() {
         handler.removeCallbacksAndMessages(null);
         hideOverlay();
+        queue = null;
+        current = null;
+        game = null;
+        stepPosted = false;
         if (instance == this) instance = null;
     }
 
@@ -306,6 +310,7 @@ public class BoostAccessibility extends AccessibilityService {
         if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
         stage = 1;
         tappedAt = now;
+        stillLoading();      // a fresh wait for the dialog
         lastLabel = currentLabel;
         lastWindow = root.getWindowId();
     }

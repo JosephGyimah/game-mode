@@ -77,9 +77,15 @@ for round in 1 2 3 4; do
   say "close round $round: $left of $APPS apps still not closed"
   adb shell input keyevent KEYCODE_HOME; sleep 2
 done
+grep -hE "START u0|Force stopping|Displayed" /tmp/sweep.txt | cut -c1-170 | head -40
+adb logcat -d -b events -v epoch | grep -E "wm_|am_proc|input_focus|am_kill" | tail -90 | head -50 | cut -c1-200
 say "Settings pages left open: $(adb shell dumpsys activity activities | grep -cE 'Hist +#.*com.android.settings')"
 sleep 10
 say "background part after closing apps: $(pss), threads $(threads)"
+
+P=$(adb shell pidof $APP | tr -d '\r'); adb shell dumpsys meminfo $P | head -60
+adb shell "for t in /proc/$P/task/*; do echo \$(cat \$t/comm) \$(cat \$t/schedstat); done"
+adb shell "cat /proc/$P/smaps" | awk '/^[0-9a-f]+-[0-9a-f]+ /{n=$6} /^Pss:/{p[n]+=$2} END{for(k in p) if(p[k]>150) print p[k], k}' | sort -rn | head -25
 
 # ---- work done while you just use the phone (boost off, helper on)
 wake_dummies; sleep 2

@@ -61,6 +61,8 @@ public class DeviceTest {
         ui = inst.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
         // Pre-approve the VPN so no dialog is needed (same as tapping OK once).
         sh("appops set " + ctx.getPackageName() + " ACTIVATE_VPN allow");
+        // Already answered, so its question doesn't cover the screen.
+        sh("pm grant " + ctx.getPackageName() + " android.permission.POST_NOTIFICATIONS");
         ctx.getSharedPreferences("boost", Context.MODE_PRIVATE).edit().clear().commit();
         // Never let auto-close stop the test runner itself.
         new Prefs(ctx).setKeep(inst.getContext().getPackageName(), true);
