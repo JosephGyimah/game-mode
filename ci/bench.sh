@@ -4,18 +4,20 @@
 set -u
 APP=io.github.josephgyimah.gameboost
 APPS=8
-say() { echo "BENCH $*"; }
+APK=${1:-app/build/outputs/apk/release/app-release.apk}
+NAME=${2:-now}
+say() { echo "BENCH [$NAME] $*"; }
 
 adb root >/dev/null 2>&1; sleep 3; adb wait-for-device
 adb uninstall $APP.test >/dev/null 2>&1
 adb uninstall $APP >/dev/null 2>&1
-adb install -r app/build/outputs/apk/release/app-release.apk >/dev/null
+adb install -r $APK >/dev/null
 for f in $(ls dummy/build/outputs/apk/*/debug/*.apk); do adb install -r "$f" >/dev/null; done
 adb shell appops set $APP ACTIVATE_VPN allow
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
 adb shell settings put secure enabled_accessibility_services $APP/$APP.BoostAccessibility
 adb shell settings put secure accessibility_enabled 1
-say "apk size $(stat -c %s app/build/outputs/apk/release/app-release.apk) bytes"
+say "apk size $(stat -c %s $APK) bytes"
 
 # CPU time (ms) and wake-ups of the background part so far.
 load() {
@@ -45,7 +47,7 @@ open_screen() { adb shell am start -W -n $APP/.MainActivity | grep TotalTime | t
 for i in 1 2 3 4 5 6; do
   adb logcat -c
   t=$(open_screen); sleep 6
-  [ $i = 1 ] && adb exec-out screencap -p > screen.png
+  [ $i = 1 ] && adb exec-out screencap -p > screen-$NAME.png
   full=$(adb logcat -d | grep -E "Fully drawn $APP" | tail -1 | sed 's/.*: //' | tr -d '\r')
   say "open #$i first frame ${t} ms, app list ready $full"
   if [ $i = 1 ]; then CLOSE=$(xy "Close background apps"); BLOCK=$(xy "Block internet"); sleep 3; fi
@@ -61,17 +63,17 @@ for round in 1 2 3 4; do
   open_screen >/dev/null; sleep 3
   adb logcat -c
   adb shell input tap $CLOSE
-  [ $round = 3 ] && { sleep 1; adb exec-out screencap -p > closing.png; }
+  [ $round = 3 ] && { sleep 1; adb exec-out screencap -p > closing-$NAME.png; }
   sleep 4
   # wait until no more pages are opened for 6 s
   last=-1; while :; do
     n=$(adb logcat -d | grep -c "act=android.settings.APPLICATION_DETAILS_SETTINGS"); [ "$n" = "$last" ] && break; last=$n; sleep 6
   done
   adb logcat -d -v epoch > /tmp/sweep.txt
-  awk -v r=$round '
+  awk -v r="$round" -v name="$NAME" '
     /START u0/ && /APPLICATION_DETAILS_SETTINGS/ { if (!a) a=$1; pages++ }
     /Force stopping io.github.josephgyimah.gameboost.dummy|Force stopping com/ { if (a) { b=$1; n++ } }
-    END { printf "BENCH close round %d: %d pages, %d stops in %.2f s = %.0f ms per app\n", r, pages, n, b-a, n ? (b-a)*1000/n : 0 }' /tmp/sweep.txt
+    END { printf "BENCH [%s] close round %d: %d pages, %d stops in %.2f s = %.0f ms per app\n", name, r, pages, n, b-a, n ? (b-a)*1000/n : 0 }' /tmp/sweep.txt
   left=0; for n in "" $(seq -f ".d%.0f" 2 $APPS); do
     adb shell dumpsys package $APP.dummy$n | grep -m1 -o "stopped=[a-z]*" | grep -q true || left=$((left+1)); done
   say "close round $round: $left of $APPS apps still not closed"
