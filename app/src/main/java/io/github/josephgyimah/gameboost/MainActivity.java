@@ -177,13 +177,18 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         Labels labels = Labels.open(this);
         List<AppEntry> apps = AppEntry.loadAll(this, installed, labels, system);
         showApps(apps);
-        if (!Remote.prefs(this).getBoolean("seeded")) {
+        Bundle prefs = Remote.prefs(this);
+        if (!prefs.getBoolean("seeded")) {
             // First run: tick the safe-to-close preinstalled apps (Camera, Global search...).
             // This reads every app's name, so the list is shown first.
             Remote.seed(this, Closer.safeSystemApps(this, installed, labels));
-            labels.finish(this, installed);
             showApps(apps);
+        } else {
+            // Remember the names of ticked apps that aren't in the list, so auto-close has them ready.
+            Set<String> close = set(prefs, "closeSystem");
+            for (ApplicationInfo ai : installed) if (close.contains(ai.packageName)) labels.get(ai, getPackageManager());
         }
+        labels.finish(this, installed);
     }
 
     private void showApps(List<AppEntry> apps) {
