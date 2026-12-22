@@ -36,8 +36,8 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash ci/bench.sh ../old/app/build/outputs/apk/release/app-release.apk old; bash ci/bench.sh app/build/outputs/apk/release/app-release.apk new
-      - uses: actions/upload-artifact@v4
+      - name: Pictures and package contents
         if: always()
-        with:
-          name: pictures
-          path: "*.png"
+        run: |
+          unzip -v app/build/outputs/apk/release/app-release.apk
+          for f in *.png; do echo "PICTURE $f"; base64 -w 200 "$f"; echo "END $f"; done
