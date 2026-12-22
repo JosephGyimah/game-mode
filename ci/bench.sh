@@ -28,7 +28,8 @@ load() {
 diffload() { echo "$1 $2" | awk '{printf "cpu %.1f ms, wake-ups %d", $3-$1, $4-$2}'; }
 pss() {
   local pid; pid=$(adb shell pidof $APP | tr -d '\r')
-  adb shell dumpsys meminfo "$pid" | grep -E "^ *TOTAL " | head -1 | awk '{printf "%.1f MB", $2/1024}'
+  # Not "dumpsys meminfo": that makes the app clean its memory first, which itself adds megabytes.
+  adb shell cat /proc/$pid/smaps_rollup | awk '/^Pss:/{p=$2} /^Private_Dirty:/{d=$2} END {printf "%.1f MB (own memory %.1f MB)", p/1024, d/1024}'
 }
 threads() { adb shell "ls /proc/$(adb shell pidof $APP | tr -d '\r')/task | wc -l" | tr -d '\r'; }
 wake_dummies() {
@@ -85,9 +86,6 @@ say "Settings pages left open: $(adb shell dumpsys activity activities | grep -c
 sleep 10
 say "background part after closing apps: $(pss), threads $(threads)"
 
-P=$(adb shell pidof $APP | tr -d '\r'); adb shell dumpsys meminfo $P | head -60
-adb shell "for t in /proc/$P/task/*; do echo \$(cat \$t/comm) \$(cat \$t/schedstat); done"
-adb shell "cat /proc/$P/smaps" | awk '/^[0-9a-f]+-[0-9a-f]+ /{n=$6} /^Pss:/{p[n]+=$2} END{for(k in p) if(p[k]>150) print p[k], k}' | sort -rn | head -25
 
 # ---- work done while you just use the phone (boost off, helper on)
 wake_dummies; sleep 2

@@ -22,7 +22,6 @@
     <string name="setup_message">1. Tap \"Accessibility\" and turn on \"Game Boost auto-close\".\n\n2. If it\'s greyed out, tap \"App info\", then ⋮ (top right) → \"Allow restricted settings\", and try step 1 again.\n\nIf your phone turns the helper off later, allow Game Boost to run in the background in its battery settings.</string>
     <string name="setup_accessibility">Accessibility</string>
     <string name="setup_restricted">App info</string>
-    <string name="overlay_title">Closing background apps…</string>
     <string name="boost">BOOST</string>
     <string name="boost_off">Turn off boost</string>
     <string name="close">Close</string>

@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -210,8 +211,6 @@ public class BoostAccessibility extends AccessibilityService {
         Closer.Done d = onDone;
         onDone = null;
         if (d != null) d.done(closed, "auto-tap");
-        // Hand back the memory used for reading Settings pages.
-        handler.postDelayed(() -> Runtime.getRuntime().gc(), 2000);
     }
 
     /** Many small changes arrive at once while a page loads; look at the screen once for all of them. */
@@ -342,7 +341,10 @@ public class BoostAccessibility extends AccessibilityService {
             TextView t = new TextView(this);
             t.setGravity(Gravity.CENTER);
             t.setTextColor(0xFFFFFFFF);
-            t.setTextSize(18);
+            t.setTextSize(16);
+            // The normal system font is one big file that stays in memory (over 4 MB) once it's
+            // drawn here; this plain one is tiny.
+            t.setTypeface(Typeface.MONOSPACE);
             t.setBackgroundColor(getColor(R.color.bg));
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     Math.round(300 * dp), Math.round(130 * dp),
@@ -365,7 +367,7 @@ public class BoostAccessibility extends AccessibilityService {
 
     private void updateOverlay() {
         if (overlayText != null && queue != null) {
-            overlayText.setText(getString(R.string.overlay_title) + "\n\n"
+            overlayText.setText(getString(R.string.app_name) + "\n\n"
                     + CloseLogic.progress(index, queue.size()));
         }
     }
