@@ -417,9 +417,14 @@ public class DeviceTest {
     }
 
     private void search(String text) {
-        android.view.accessibility.AccessibilityNodeInfo box = ui.getRootInActiveWindow()
-                .findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT);
-        if (box == null) box = node("Search apps");
+        android.view.accessibility.AccessibilityNodeInfo box = null;
+        java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo> todo = new java.util.ArrayDeque<>();
+        todo.add(ui.getRootInActiveWindow());
+        while (box == null && !todo.isEmpty()) {
+            android.view.accessibility.AccessibilityNodeInfo n = todo.poll();
+            if (n.isEditable()) box = n;
+            for (int i = 0; i < n.getChildCount(); i++) if (n.getChild(i) != null) todo.add(n.getChild(i));
+        }
         assertTrue("no search box", box != null);
         Bundle b = new Bundle();
         b.putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
