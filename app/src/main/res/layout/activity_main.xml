@@ -86,25 +86,43 @@
         android:text="@string/show_system"
         android:textColor="#FFFFFF" />
 
-    <EditText
-        android:id="@+id/search"
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:hint="@string/search_hint"
-        android:importantForAutofill="no"
-        android:inputType="text"
-        android:singleLine="true"
-        android:textColor="#FFFFFF"
-        android:textColorHint="@color/muted" />
+        android:layout_height="44dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/search_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="4dp"
-        android:text="@string/legend"
-        android:textColor="@color/muted"
-        android:textSize="12sp" />
+        <EditText
+            android:id="@+id/search"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@null"
+            android:hint="@string/search_hint"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:paddingStart="16dp"
+            android:paddingEnd="0dp"
+            android:singleLine="true"
+            android:textColor="#FFFFFF"
+            android:textColorHint="@color/muted"
+            android:textSize="15sp" />
+
+        <!-- Explains Net, Keep and Close. -->
+        <TextView
+            android:id="@+id/help"
+            android:layout_width="48dp"
+            android:layout_height="match_parent"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/help_title"
+            android:gravity="center"
+            android:text="@string/help_button"
+            android:textColor="@color/muted"
+            android:textSize="17sp" />
+    </LinearLayout>
 
     <ListView
         android:id="@+id/list"

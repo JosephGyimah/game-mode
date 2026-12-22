@@ -356,6 +356,18 @@ public class DeviceTest {
     }
 
     @Test
+    public void questionMarkExplainsTheTicks() {
+        openScreen();
+        tap("?");
+        assertTrue("no explanation", waitFor(() -> node("What the ticks mean") != null, 10000));
+        tap("OK");
+        assertTrue("couldn't get back to the list", waitFor(() -> node("Net") != null, 10000));
+        search("Dummy app 3");
+        assertTrue("search doesn't find the app", waitFor(() -> node("Dummy app 3") != null, 10000));
+        assertTrue("search shows other apps too", node("Dummy app 4") == null);
+    }
+
+    @Test
     public void keepTickAndSwitchedOffAppsAreLeftAlone() {
         enableAccessibility();
         String kept = DUMMY + ".d2", off = DUMMY + ".d4";

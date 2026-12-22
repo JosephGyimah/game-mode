@@ -12,7 +12,9 @@
     <string name="auto_off">Turn off when I leave the game</string>
     <string name="show_system">Show system apps</string>
     <string name="search_hint">Search apps</string>
-    <string name="legend">Net = keeps internet.  Keep = never closed.  Close = preinstalled app that auto-close may stop.  Tap an app to boost and open it.  Ticked apps are at the top.</string>
+    <string name="help_button" translatable="false">\?</string>
+    <string name="help_title">What the ticks mean</string>
+    <string name="help_message"><b>Net</b>: keeps internet while boosting\n\n<b>Keep</b>: never closed\n\n<b>Close</b>: preinstalled app that may be closed\n\nTap an app to boost and open it.</string>
     <string name="net">Net</string>
     <string name="keep">Keep</string>
     <string name="play">Boost and open</string>
