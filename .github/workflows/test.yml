@@ -28,9 +28,12 @@ jobs:
       - name: Unit tests, lint and test builds
         run: gradle --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease assembleDebugAndroidTest :dummy:assembleDebug
 
-      - name: Lint summary
+      - name: Lint summary and package contents
         if: always()
-        run: cat app/build/reports/lint.txt || true
+        run: |
+          cat app/build/reports/lint.txt || true
+          unzip -v app/build/outputs/apk/release/app-release.apk || true
+          ls -l app/build/outputs/apk/release/
 
       - name: Enable KVM
         run: |
