@@ -181,7 +181,7 @@ public class BoostAccessibility extends AccessibilityService {
     }
 
     private long stepTimeout() {
-        return closed == 0 ? FIRST_STEP_TIMEOUT_MS : STEP_TIMEOUT_MS;
+        return index <= 1 ? FIRST_STEP_TIMEOUT_MS : STEP_TIMEOUT_MS;
     }
 
     /** The page is still changing (loading), so give it more time, up to PAGE_MAX_MS. */
@@ -267,7 +267,7 @@ public class BoostAccessibility extends AccessibilityService {
             if (!page.button.isEnabled()) {
                 // Greyed out: already stopped, not running, or the page is still loading.
                 if (greyedAt == 0) greyedAt = now;
-                if (isStopped(current) || now - greyedAt > (closed == 0 ? 2500 : 800)) next();
+                if (isStopped(current) || now - greyedAt > (index <= 1 ? 2500 : 800)) next();
                 return;
             }
             greyedAt = 0;
