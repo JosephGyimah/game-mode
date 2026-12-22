@@ -6,9 +6,15 @@ on:
   workflow_dispatch:
 
 jobs:
-  test:
+  # "tests" checks every feature; "numbers" measures speed and memory. They run side by side.
+  emulator:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests, numbers]
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -40,13 +46,13 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash ci/emulator-tests.sh; rc=$?; bash ci/measure-memory.sh; bash ci/bench.sh; exit $rc
+          script: if [ ${{ matrix.part }} = tests ]; then bash ci/emulator-tests.sh; else bash ci/measure-memory.sh; bash ci/bench.sh; fi
 
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-reports
+          name: ${{ matrix.part }}
           path: |
             app/build/reports/
             app/build/test-results/
