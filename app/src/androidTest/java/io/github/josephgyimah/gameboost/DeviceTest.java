@@ -312,8 +312,9 @@ public class DeviceTest {
             if (i > 0) assertTrue(col.compare(first.get(i - 1).label, first.get(i).label) <= 0);
         }
         Labels names = Labels.open(ctx);
+        assertEquals("Force stop", names.forceStop(ctx));
         for (ApplicationInfo ai : installed) {
-            assertEquals(String.valueOf(ai.loadLabel(pm)).replace('\n', ' '), names.get(ai, pm));
+            assertEquals(String.valueOf(ai.loadLabel(pm)).replace('\n', ' ').trim(), names.get(ai, pm));
         }
     }
 
