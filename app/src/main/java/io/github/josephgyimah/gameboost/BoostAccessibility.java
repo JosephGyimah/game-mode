@@ -6,7 +6,6 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.PixelFormat;
-import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -341,10 +340,7 @@ public class BoostAccessibility extends AccessibilityService {
             TextView t = new TextView(this);
             t.setGravity(Gravity.CENTER);
             t.setTextColor(0xFFFFFFFF);
-            t.setTextSize(16);
-            // The normal system font is one big file that stays in memory (over 4 MB) once it's
-            // drawn here; this plain one is tiny.
-            t.setTypeface(Typeface.MONOSPACE);
+            t.setTextSize(18);
             t.setBackgroundColor(getColor(R.color.bg));
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     Math.round(300 * dp), Math.round(130 * dp),
