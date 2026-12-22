@@ -2,7 +2,7 @@ name: Test
 
 on:
   push:
-    branches: [main, 'bench-**']
+    branches: [main, 'bench-**', faster]
   workflow_dispatch:
 
 jobs:
@@ -52,3 +52,4 @@ jobs:
             app/build/test-results/
             test-output.txt
             logcat.txt
+            *.png

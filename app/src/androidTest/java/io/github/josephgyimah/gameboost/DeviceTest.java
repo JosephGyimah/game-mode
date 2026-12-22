@@ -131,6 +131,7 @@ public class DeviceTest {
         int workers = 0;
         for (Thread t : Thread.getAllStackTraces().keySet()) if ("boost-drop".equals(t.getName())) workers++;
         assertEquals(0, workers);
+        assertFalse(BoostVpnService.running);
     }
 
     // ---------------------------------------------------------------- closing apps
@@ -246,7 +247,8 @@ public class DeviceTest {
 
     @Test
     public void safePreinstalledAppsAreTickedByDefaultAndEssentialOnesAreNot() throws Exception {
-        Closer.seedDefaults(ctx);
+        List<ApplicationInfo> installed = ctx.getPackageManager().getInstalledApplications(0);
+        Closer.seedDefaults(ctx, Closer.safeSystemApps(ctx, installed, Labels.open(ctx)));
         Set<String> chosen = new Prefs(ctx).closeSystem();
         Log.i(TAG, "safe preinstalled apps ticked: " + chosen);
         String camera = null;
@@ -275,7 +277,149 @@ public class DeviceTest {
         assertTrue("stop through the bridge failed", waitFor(() -> !BoostVpnService.running, 5000));
     }
 
+    // ---------------------------------------------------------------- light and fast
+
+    @Test
+    public void helperAsksForNoEventsUnlessItIsNeeded() {
+        enableAccessibility();
+        BoostAccessibility a = BoostAccessibility.instance;
+        assertTrue("helper listens while idle", waitFor(() -> a.listeningFor() == 0, 5000));
+        startVpn();
+        inst.runOnMainSync(() -> a.watch(DUMMY));
+        assertTrue("helper isn't watching the game", a.listeningFor() != 0);
+        inst.runOnMainSync(() -> BoostVpnService.stop(ctx));
+        assertTrue("helper kept listening after boost was turned off", waitFor(() -> a.listeningFor() == 0, 5000));
+    }
+
+    @Test
+    public void appNamesAreReadOnceAndStayRight() {
+        android.content.pm.PackageManager pm = ctx.getPackageManager();
+        new java.io.File(ctx.getFilesDir(), "labels").delete();
+        List<ApplicationInfo> installed = pm.getInstalledApplications(0);
+        long t0 = SystemClock.elapsedRealtimeNanos();
+        List<AppEntry> first = AppEntry.loadAll(ctx, installed, Labels.open(ctx), true);
+        long t1 = SystemClock.elapsedRealtimeNanos();
+        List<AppEntry> second = AppEntry.loadAll(ctx, installed, Labels.open(ctx), true);
+        long t2 = SystemClock.elapsedRealtimeNanos();
+        Log.i(TAG, "list of " + first.size() + " apps: first " + (t1 - t0) / 1000000 + " ms, then " + (t2 - t1) / 1000000 + " ms");
+        assertEquals(first.size(), second.size());
+        java.text.Collator col = java.text.Collator.getInstance();
+        for (int i = 0; i < first.size(); i++) {
+            assertEquals(first.get(i).pkg, second.get(i).pkg);
+            assertEquals(first.get(i).label, second.get(i).label);
+            if (i > 0) assertTrue(col.compare(first.get(i - 1).label, first.get(i).label) <= 0);
+        }
+        Labels names = Labels.open(ctx);
+        for (ApplicationInfo ai : installed) {
+            assertEquals(String.valueOf(ai.loadLabel(pm)).replace('\n', ' '), names.get(ai, pm));
+        }
+    }
+
+    // ---------------------------------------------------------------- whole journeys, by tapping the real screen
+
+    @Test
+    public void boostButtonBlocksInternetAndClosesEveryApp() {
+        enableAccessibility();
+        for (String p : dummies()) start(p);
+        openScreen();
+        tap("BOOST");
+        assertTrue("internet blocking didn't start", waitFor(() -> BoostVpnService.running, 10000));
+        for (String p : dummies()) assertTrue(p + " wasn't closed", waitFor(() -> isStopped(p), 40000));
+        assertTrue("still showing the closing card", waitFor(() -> !BoostAccessibility.instance.overlayShowing(), 10000));
+        openScreen();
+        tap("Turn off boost");
+        assertTrue("didn't turn off", waitFor(() -> !BoostVpnService.running, 10000));
+    }
+
+    @Test
+    public void boostAndOpenClosesTheRestOpensTheGameAndTurnsOffAfter() {
+        enableAccessibility();
+        BoostAccessibility.leaveGraceMs = 2000;
+        String game = DUMMY + ".d3";
+        for (String p : dummies()) start(p);
+        openScreen();
+        tap("Dummy app 3");
+        tap("Boost and open");
+        for (String p : dummies()) if (!p.equals(game)) assertTrue(p + " wasn't closed", waitFor(() -> isStopped(p), 40000));
+        assertTrue("game didn't open", waitFor(() -> onTop(game), 15000));
+        assertTrue("blocking is off in the game", BoostVpnService.running);
+        assertTrue("game lost its internet", new Prefs(ctx).allowed().contains(game));
+        SystemClock.sleep(4000);
+        assertTrue("turned off while still in the game", BoostVpnService.running);
+        sh("input keyevent KEYCODE_HOME");
+        assertTrue("didn't turn off after leaving the game", waitFor(() -> !BoostVpnService.running, 15000));
+        assertEquals("helper kept listening", 0, BoostAccessibility.instance.listeningFor());
+    }
+
+    @Test
+    public void keepTickAndSwitchedOffAppsAreLeftAlone() {
+        enableAccessibility();
+        String kept = DUMMY + ".d2", off = DUMMY + ".d4";
+        for (String p : dummies()) start(p);
+        new Prefs(ctx).setKeep(kept, true);
+        sh("pm disable-user --user 0 " + off);
+        try {
+            assertFalse("wastes time on a switched-off app", Closer.candidates(ctx, null).contains(off));
+            openScreen();
+            tap("Close background apps");
+            assertTrue(waitFor(() -> isStopped(DUMMY + ".d8"), 40000));
+            assertTrue(waitFor(() -> !BoostAccessibility.instance.overlayShowing(), 20000));
+            assertFalse("closed an app you ticked Keep for", isStopped(kept));
+            assertFalse("Close background apps must not block internet", BoostVpnService.running);
+        } finally {
+            sh("pm enable " + off);
+        }
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    private static String[] dummies() {
+        String[] d = new String[8];
+        d[0] = DUMMY;
+        for (int i = 2; i <= 8; i++) d[i - 1] = DUMMY + ".d" + i;
+        return d;
+    }
+
+    private void start(String pkg) {
+        sh("am start -W -n " + pkg + "/" + DUMMY + ".Main");
+        assertTrue(pkg + " didn't start", waitFor(() -> isRunning(pkg), 10000));
+    }
+
+    private void openScreen() {
+        sh("am start -W -n " + ctx.getPackageName() + "/" + MainActivity.class.getName());
+        assertTrue("app list never showed up", waitFor(() -> node("Dummy app 2") != null || node("Dummy app") != null, 40000));
+    }
+
+    private boolean isStopped(String pkg) {
+        try {
+            return (ctx.getPackageManager().getApplicationInfo(pkg, 0).flags & ApplicationInfo.FLAG_STOPPED) != 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean onTop(String pkg) {
+        android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        return root != null && pkg.contentEquals(root.getPackageName());
+    }
+
+    private android.view.accessibility.AccessibilityNodeInfo node(String text) {
+        android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        if (root == null) return null;
+        for (android.view.accessibility.AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(text)) {
+            if (n.getText() != null && n.getText().toString().equalsIgnoreCase(text)) return n;
+        }
+        return null;
+    }
+
+    /** Taps the thing with exactly this text, like a finger would. */
+    private void tap(String text) {
+        assertTrue("\"" + text + "\" isn't on the screen", waitFor(() -> node(text) != null, 15000));
+        android.view.accessibility.AccessibilityNodeInfo n = node(text);
+        while (n != null && !n.isClickable()) n = n.getParent();
+        assertTrue("\"" + text + "\" can't be tapped", n != null
+                && n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK));
+    }
 
     private void startVpn() {
         inst.runOnMainSync(() -> BoostVpnService.start(ctx));
@@ -309,20 +453,6 @@ public class DeviceTest {
         sh("settings put secure enabled_accessibility_services " + svc);
         sh("settings put secure accessibility_enabled 1");
         assertTrue("accessibility helper didn't start", waitFor(() -> BoostAccessibility.instance != null, 15000));
-    }
-
-    private void tapText(String... words) {
-        android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
-        if (root == null) return;
-        for (String w : words) {
-            for (android.view.accessibility.AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(w)) {
-                if (n.getText() != null && n.getText().toString().equalsIgnoreCase(w)) {
-                    android.view.accessibility.AccessibilityNodeInfo c = n;
-                    while (c != null && !c.isClickable()) c = c.getParent();
-                    if (c != null && c.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return;
-                }
-            }
-        }
     }
 
     private boolean isRunning(String pkg) {

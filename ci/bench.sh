@@ -45,6 +45,7 @@ open_screen() { adb shell am start -W -n $APP/.MainActivity | grep TotalTime | t
 for i in 1 2 3 4 5 6; do
   adb logcat -c
   t=$(open_screen); sleep 6
+  [ $i = 1 ] && adb exec-out screencap -p > screen.png
   full=$(adb logcat -d | grep -E "Fully drawn $APP" | tail -1 | sed 's/.*: //' | tr -d '\r')
   say "open #$i first frame ${t} ms, app list ready $full"
   if [ $i = 1 ]; then CLOSE=$(xy "Close background apps"); BLOCK=$(xy "Block internet"); sleep 3; fi
@@ -60,8 +61,8 @@ for round in 1 2 3 4; do
   open_screen >/dev/null; sleep 3
   adb logcat -c
   adb shell input tap $CLOSE
-  sleep 5
-  if [ $round = 3 ]; then adb exec-out screencap -p > /dev/null; fi
+  [ $round = 3 ] && { sleep 1; adb exec-out screencap -p > closing.png; }
+  sleep 4
   # wait until no more pages are opened for 6 s
   last=-1; while :; do
     n=$(adb logcat -d | grep -c "act=android.settings.APPLICATION_DETAILS_SETTINGS"); [ "$n" = "$last" ] && break; last=$n; sleep 6

@@ -16,8 +16,7 @@
     <string name="net">Net</string>
     <string name="keep">Keep</string>
     <string name="play">Boost and open</string>
-    <string name="closer_ready">Auto-close is on.</string>
-    <string name="closer_none">Tap here to turn on auto-close. Android 15 only lets Game Boost close other apps through its accessibility helper (about a second per app).</string>
+    <string name="closer_none">Tap here to turn on auto-close. Android 15 only lets Game Boost close other apps through its accessibility helper.</string>
     <string name="closer_none_short">Turn on auto-close to close apps</string>
     <string name="setup_title">Turn on auto-close</string>
     <string name="setup_message">1. Tap \"Accessibility\" and turn on \"Game Boost auto-close\".\n\n2. If it\'s greyed out, tap \"App info\", then ⋮ (top right) → \"Allow restricted settings\", and try step 1 again.\n\nIf your phone turns the helper off later, allow Game Boost to run in the background in its battery settings.</string>

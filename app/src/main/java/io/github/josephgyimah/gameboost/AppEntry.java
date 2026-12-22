@@ -6,7 +6,6 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 
-import java.text.Collator;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -26,35 +25,34 @@ final class AppEntry {
         this.launchable = launchable;
     }
 
-    /** Loads installed apps. Slow-ish, so call it off the main thread. */
-    static List<AppEntry> loadAll(Context c, boolean showSystem) {
+    /** The list's apps, A to Z. Quick once their names are remembered; call it off the main thread. */
+    static List<AppEntry> loadAll(Context c, List<ApplicationInfo> installed, Labels labels, boolean showSystem) {
         PackageManager pm = c.getPackageManager();
         Set<String> launchable = launchablePackages(pm);
         List<AppEntry> out = new ArrayList<>();
-        for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+        for (ApplicationInfo ai : installed) {
             if (ai.packageName.equals(c.getPackageName())) continue;
             boolean system = isSystem(ai);
             boolean canLaunch = launchable.contains(ai.packageName);
             // By default show your own apps plus system apps that have an icon (Chrome, YouTube...).
             if (!showSystem && system && !canLaunch) continue;
-            out.add(new AppEntry(ai.packageName, String.valueOf(ai.loadLabel(pm)), system, canLaunch));
+            out.add(new AppEntry(ai.packageName, labels.get(ai, pm), system, canLaunch));
         }
+        labels.finish(c, installed);
+        out.sort((a, b) -> Integer.compare(labels.order(a.pkg), labels.order(b.pkg)));
         return out;
     }
 
-    /** Apps you ticked (any box) first, then A to Z. Sorts the list in place. */
-    static void sortForDisplay(List<AppEntry> apps, Set<String> allowed, Set<String> keep) {
-        sortForDisplay(apps, allowed, keep, java.util.Collections.emptySet());
-    }
-
-    static void sortForDisplay(List<AppEntry> apps, Set<String> allowed, Set<String> keep, Set<String> closeSystem) {
-        Collator col = Collator.getInstance();
-        apps.sort((a, b) -> {
-            boolean ta = allowed.contains(a.pkg) || keep.contains(a.pkg) || closeSystem.contains(a.pkg);
-            boolean tb = allowed.contains(b.pkg) || keep.contains(b.pkg) || closeSystem.contains(b.pkg);
-            if (ta != tb) return ta ? -1 : 1;
-            return col.compare(a.label, b.label);
-        });
+    /** Moves apps you ticked (any box) to the top of an A to Z list, keeping the order otherwise. */
+    static List<AppEntry> tickedFirst(List<AppEntry> aToZ, Set<String> allowed, Set<String> keep, Set<String> closeSystem) {
+        List<AppEntry> out = new ArrayList<>(aToZ.size());
+        List<AppEntry> rest = new ArrayList<>(aToZ.size());
+        for (AppEntry a : aToZ) {
+            boolean ticked = allowed.contains(a.pkg) || keep.contains(a.pkg) || closeSystem.contains(a.pkg);
+            (ticked ? out : rest).add(a);
+        }
+        out.addAll(rest);
+        return out;
     }
 
     static Set<String> launchablePackages(PackageManager pm) {

@@ -16,12 +16,15 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.os.Build;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Toast;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -30,31 +33,41 @@ import java.util.Set;
 /**
  * Optional helper with two jobs:
  * 1. It closes apps the way you would by hand: open App info, tap Force stop, tap OK,
- *    behind a "Closing apps" screen. It only does this when you press a button in Game Boost.
+ *    behind a "Closing apps" card. It only does this when you press a button in Game Boost.
  * 2. It notices when you leave your game and turns blocking off.
- * Normally it only listens for "a new screen opened", which is rare and cheap.
+ * The rest of the time it asks Android for no events at all, so it does nothing.
  */
 public class BoostAccessibility extends AccessibilityService {
     static volatile BoostAccessibility instance;
     private static final String TAG = "GameBoost";
 
-    /** Give up on one app after this long with no progress... */
-    private static final long STEP_TIMEOUT_MS = 3500;
+    /** Give up on one app after this long with no progress (the first page may start Settings)... */
+    private static final long FIRST_STEP_TIMEOUT_MS = 3500, STEP_TIMEOUT_MS = 2000;
     /** ...but keep waiting up to this long while a slow App info page is still loading. */
     private static final long PAGE_MAX_MS = 12000;
+    /** Look again this often even if Android reports no change. */
+    private static final long LOOK_AGAIN_MS = 250;
     /** How long you can be away from the game before blocking turns off. Tests shorten it. */
     static volatile long leaveGraceMs = 20000;
+
+    private static final int IDLE = 0, WATCHING = 1, CLOSING = 2;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     // Closing apps
     private List<String> queue;
+    private List<String> retry;      // told to stop, but Android still shows them as running
+    private boolean retried;
     private int index;
     private int closed;
     private String current;
     private String currentLabel;
-    private int stage; // 0 = on App info, 1 = waiting for the confirm dialog, 2 = done
-    private long pageOpenedAt;
+    private int stage; // 0 = on App info, 1 = waiting for the confirm dialog, 2 = waiting for it to stop
+    private long pageOpenedAt, tappedAt, greyedAt;
+    private boolean stepPosted;
+    private String lastLabel;        // the page before this one, so it's never mistaken for this one
+    private int lastWindow = -1;
+    private Labels names;
     private Closer.Done onDone;
     private String[] forceStopLabels;
     private String[] okLabels;
@@ -66,11 +79,7 @@ public class BoostAccessibility extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         instance = this;
-        forceStopLabels = labels(new String[]{"force_stop"},
-                "Force stop", "Force Stop", "Stop", "强行停止", "结束运行", "強制停止");
-        okLabels = labels(new String[]{"dlg_ok"},
-                getString(android.R.string.ok), "OK", "确定", "Force stop");
-        listenForContent(false);
+        listen(IDLE);
     }
 
     @Override
@@ -98,46 +107,67 @@ public class BoostAccessibility extends AccessibilityService {
     // ------------------------------------------------------------------ closing
 
     void sweep(List<String> packages, Closer.Done done) {
-        if (queue != null) {           // already closing apps
+        if (queue != null || packages.isEmpty()) {   // already closing apps, or nothing to close
             done.done(0, "auto-tap");
             return;
         }
-        if (packages.isEmpty()) {
-            done.done(0, "auto-tap");
-            return;
+        if (forceStopLabels == null) {
+            forceStopLabels = labels("force_stop",
+                    "Force stop", "Stop", "强行停止", "结束运行", "強制停止");
+            okLabels = labels("dlg_ok", getString(android.R.string.ok), "OK", "确定", "Force stop");
         }
         queue = new ArrayList<>(packages);
+        retry = new ArrayList<>();
+        retried = false;
         index = 0;
         closed = 0;
+        names = Labels.open(this);
         onDone = done;
-        listenForContent(true);
+        listen(CLOSING);
         showOverlay();
         next();
     }
 
-    private final Runnable stepTimeout = this::next;
+    private final Runnable stepTimeout = () -> {
+        if (BuildConfig.DEBUG) debugDump(settingsRoot());
+        next();
+    };
 
     private void next() {
         handler.removeCallbacks(stepTimeout);
+        handler.removeCallbacks(lookAgain);
+        handler.removeCallbacks(checkStopped);
         if (queue == null) return;
         // Count the previous app only if Android really shows it as stopped.
-        if (current != null && stage == 2 && isStopped(current)) closed++;
+        if (current != null) {
+            if (stage > 0 && isStopped(current)) closed++;
+            else if (stage == 2) retry.add(current);
+        }
         current = null;
         if (index >= queue.size()) {
-            finishSweep();
-            return;
+            if (retry.isEmpty() || retried) {
+                finishSweep();
+                return;
+            }
+            retried = true;          // one more go for the ones that didn't stop
+            queue = retry;
+            retry = new ArrayList<>();
+            index = 0;
         }
         updateOverlay();
         current = queue.get(index++);
         currentLabel = labelOf(current);
         stage = 0;
+        greyedAt = 0;
         if (currentLabel == null) {     // uninstalled meanwhile
+            current = null;
             handler.post(this::next);
             return;
         }
         Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.fromParts("package", current, null))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_CLEAR_TASK      // replaces the last page instead of piling up
                         | Intent.FLAG_ACTIVITY_NO_ANIMATION
                         | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
         try {
@@ -146,15 +176,20 @@ public class BoostAccessibility extends AccessibilityService {
             handler.post(this::next);
             return;
         }
-        pageOpenedAt = android.os.SystemClock.uptimeMillis();
-        handler.postDelayed(stepTimeout, STEP_TIMEOUT_MS);
+        pageOpenedAt = SystemClock.uptimeMillis();
+        handler.postDelayed(stepTimeout, stepTimeout());
+        handler.postDelayed(lookAgain, LOOK_AGAIN_MS);
+    }
+
+    private long stepTimeout() {
+        return closed == 0 ? FIRST_STEP_TIMEOUT_MS : STEP_TIMEOUT_MS;
     }
 
     /** The page is still changing (loading), so give it more time, up to PAGE_MAX_MS. */
     private void stillLoading() {
-        if (android.os.SystemClock.uptimeMillis() - pageOpenedAt < PAGE_MAX_MS) {
+        if (SystemClock.uptimeMillis() - pageOpenedAt < PAGE_MAX_MS) {
             handler.removeCallbacks(stepTimeout);
-            handler.postDelayed(stepTimeout, STEP_TIMEOUT_MS);
+            handler.postDelayed(stepTimeout, stepTimeout());
         }
     }
 
@@ -162,61 +197,117 @@ public class BoostAccessibility extends AccessibilityService {
         try {
             return (getPackageManager().getApplicationInfo(pkg, 0).flags & ApplicationInfo.FLAG_STOPPED) != 0;
         } catch (PackageManager.NameNotFoundException e) {
-            return false;
+            return true;    // uninstalled meanwhile
         }
     }
 
     private void finishSweep() {
-        handler.removeCallbacks(stepTimeout);
         queue = null;
-        listenForContent(false);
+        retry = null;
+        names = null;
+        listen(game != null ? WATCHING : IDLE);
         hideOverlay();
         performGlobalAction(GLOBAL_ACTION_BACK); // leave the last App info page
         Closer.Done d = onDone;
         onDone = null;
         if (d != null) d.done(closed, "auto-tap");
+        // Hand back the memory used for reading Settings pages.
+        handler.postDelayed(() -> Runtime.getRuntime().gc(), 2000);
     }
 
-    private void step() {
+    /** Many small changes arrive at once while a page loads; look at the screen once for all of them. */
+    private void stepSoon() {
+        if (stepPosted) return;
+        stepPosted = true;
+        handler.post(stepOnEvent);
+    }
+
+    private final Runnable stepOnEvent = () -> {
+        stepPosted = false;
+        step(true);
+    };
+
+    private final Runnable lookAgain = new Runnable() {
+        @Override
+        public void run() {
+            if (current == null || stage == 2) return;
+            handler.postDelayed(this, LOOK_AGAIN_MS);
+            if (Build.VERSION.SDK_INT >= 33) clearCache();
+            step(false);
+        }
+    };
+
+    /** Tapped OK: go on the moment Android shows the app as stopped. */
+    private final Runnable checkStopped = new Runnable() {
+        @Override
+        public void run() {
+            if (current == null) return;
+            if (isStopped(current) || SystemClock.uptimeMillis() - tappedAt > 700) next();
+            else handler.postDelayed(this, 15);
+        }
+    };
+
+    private void step(boolean changing) {
+        if (current == null || stage == 2) return;
         AccessibilityNodeInfo root = settingsRoot();
-        if (BuildConfig.DEBUG) debugDump(root);
         if (root == null) {          // Settings is still starting (slow the first time)
-            if (stage == 0) stillLoading();
+            if (stage == 0 && changing) stillLoading();
             return;
         }
-        if (current == null) return;
         // Only ever act inside Settings, never on the app being closed.
         if (root.getPackageName() == null || current.contentEquals(root.getPackageName())) return;
+        long now = SystemClock.uptimeMillis();
         if (stage == 0) {
+            // Two apps can share a name: don't mistake the page before for this one.
+            if (currentLabel.equalsIgnoreCase(lastLabel) && root.getWindowId() == lastWindow
+                    && now - pageOpenedAt < 1500) return;
             // Make sure this page is about the right app before touching anything.
-            if (!hasText(root, currentLabel)) {
-                stillLoading();
+            Page page = new Page(root, currentLabel, forceStopLabels);
+            if (!page.titleFound || page.button == null) {
+                if (changing) stillLoading();
                 return;
             }
-            AccessibilityNodeInfo button = findByExactText(root, forceStopLabels);
-            if (button == null) {
-                stillLoading();
+            if (!page.button.isEnabled()) {
+                // Greyed out: already stopped, not running, or the page is still loading.
+                if (greyedAt == 0) greyedAt = now;
+                if (isStopped(current) || now - greyedAt > (closed == 0 ? 2500 : 800)) next();
                 return;
             }
-            if (!button.isEnabled()) {
-                // Greyed out: either already stopped, or the page is still loading.
-                if (isStopped(current)) next();
-                else stillLoading();
+            greyedAt = 0;
+            tapForceStop(root, page.button, now);
+        } else {
+            if (isStopped(current)) {     // some phones don't ask to confirm
+                next();
                 return;
             }
-            if (button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) stage = 1;
-        } else if (stage == 1) {
-            AccessibilityNodeInfo ok = byId(root, "android:id/button1"); // standard dialog "OK"
+            Page page = new Page(root, currentLabel, okLabels);
+            AccessibilityNodeInfo ok = page.dialogOk;    // standard dialog "OK"
             if (ok == null) {
-                if (hasText(root, currentLabel)) return; // dialog not shown yet
-                ok = findByExactText(root, okLabels);
+                if (page.titleFound) {                   // dialog not shown yet
+                    if (now - tappedAt > 1200) {         // the tap got lost: tap again
+                        Page again = new Page(root, currentLabel, forceStopLabels);
+                        if (again.button != null && again.button.isEnabled()) tapForceStop(root, again.button, now);
+                    }
+                    return;
+                }
+                ok = page.button;
             }
             if (ok != null && ok.isEnabled() && ok.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                 stage = 2;
+                tappedAt = now;
                 handler.removeCallbacks(stepTimeout);
-                handler.postDelayed(this::next, 250);
+                handler.removeCallbacks(lookAgain);
+                handler.post(checkStopped);
             }
         }
+    }
+
+    private void tapForceStop(AccessibilityNodeInfo root, AccessibilityNodeInfo button, long now) {
+        if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
+        stage = 1;
+        tappedAt = now;
+        lastLabel = currentLabel;
+        lastWindow = root.getWindowId();
     }
 
     /** The screen to read: normally the active window; if you touched our cover screen, the app window under it. */
@@ -240,25 +331,29 @@ public class BoostAccessibility extends AccessibilityService {
         return !p.equals(getPackageName()) && !p.equals("android") && !p.equals("com.android.systemui");
     }
 
-    // Cover screen, so you see progress instead of Settings pages flashing past.
+    // A small card on a blacked-out screen, so you see progress instead of Settings pages
+    // flashing past. Android does the blacking out, so no full-screen picture is kept in memory.
     private View overlay;
     private TextView overlayText;
 
     private void showOverlay() {
         try {
+            float dp = getResources().getDisplayMetrics().density;
             TextView t = new TextView(this);
             t.setGravity(Gravity.CENTER);
             t.setTextColor(0xFFFFFFFF);
-            t.setTextSize(20);
-            t.setBackgroundColor(0xF223252F);
+            t.setTextSize(18);
+            t.setBackgroundColor(getColor(R.color.bg));
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                    Math.round(300 * dp), Math.round(130 * dp),
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                    // Not touchable: a touchable full-screen cover hides Settings from the helper,
+                    // Not touchable: a touchable cover hides Settings from the helper,
                     // so it couldn't find the Force stop button.
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.TRANSLUCENT);
+                            | WindowManager.LayoutParams.FLAG_DIM_BEHIND,
+                    PixelFormat.OPAQUE);
+            lp.gravity = Gravity.CENTER;
+            lp.dimAmount = 1f;
             getSystemService(WindowManager.class).addView(t, lp);
             overlay = t;
             overlayText = t;
@@ -285,6 +380,12 @@ public class BoostAccessibility extends AccessibilityService {
         overlayText = null;
     }
 
+    /** What Android is asked to report right now (for tests). 0 = nothing. */
+    int listeningFor() {
+        AccessibilityServiceInfo info = getServiceInfo();
+        return info == null ? -1 : info.eventTypes;
+    }
+
     /** True while the cover screen is up (for tests). */
     boolean overlayShowing() {
         return overlay != null;
@@ -295,17 +396,29 @@ public class BoostAccessibility extends AccessibilityService {
     /** Turn blocking off once you've left this game for a while. */
     void watch(String gamePackage) {
         handler.removeCallbacks(leftGame);
+        handler.removeCallbacks(alreadyInGame);
         game = gamePackage;
-        // If the game is already open (boost turned on from the tile mid-game), count it as seen.
-        seenGame = gamePackage != null && gameOnTop();
+        seenGame = false;
+        if (queue == null) listen(game != null ? WATCHING : IDLE);
+        if (game != null) handler.postDelayed(alreadyInGame, 1000);
     }
+
+    /** If the game was already open when boost was turned on, count it as seen. */
+    private final Runnable alreadyInGame = new Runnable() {
+        @Override
+        public void run() {
+            if (game == null || seenGame) return;
+            if (queue != null) handler.postDelayed(this, 1000);   // still closing apps
+            else seenGame = gameOnTop();
+        }
+    };
 
     private final Runnable leftGame = () -> {
         if (game == null) return;
         boolean onTop = gameOnTop();
         if (BuildConfig.DEBUG) Log.d(TAG, "leftGame check, game on top=" + onTop);
         if (onTop) return;               // came back, or only an overlay was shown
-        game = null;
+        watch(null);
         if (BoostVpnService.running) {
             BoostVpnService.stop(this);
             Toast.makeText(this, "Game Boost is off", Toast.LENGTH_SHORT).show();
@@ -349,10 +462,8 @@ public class BoostAccessibility extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
-        if (BuildConfig.DEBUG) Log.d(TAG, "event " + AccessibilityEvent.eventTypeToString(e.getEventType())
-                + " pkg=" + e.getPackageName() + " cls=" + e.getClassName() + " sweeping=" + (queue != null));
         if (queue != null) {
-            step();
+            stepSoon();
             return;
         }
         if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.getPackageName() != null) {
@@ -360,27 +471,35 @@ public class BoostAccessibility extends AccessibilityService {
         }
     }
 
-    /** Only listen to every screen change while closing apps, to save battery. */
-    private void listenForContent(boolean on) {
+    /**
+     * Asks Android only for what's needed right now: nothing when idle, "a new screen opened"
+     * while you play, and every change (without delay) only during the seconds it closes apps.
+     */
+    private void listen(int mode) {
         AccessibilityServiceInfo info = getServiceInfo();
         if (info == null) return;
-        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                | (on ? AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED : 0);
+        info.eventTypes = mode == IDLE ? 0
+                : mode == WATCHING ? AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                : AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                        | AccessibilityEvent.TYPE_WINDOWS_CHANGED;
+        info.flags = mode == IDLE ? 0
+                : mode == WATCHING ? AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                : AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                        | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+        info.notificationTimeout = mode == CLOSING ? 0 : 100;
         setServiceInfo(info);
     }
 
     // ------------------------------------------------------------------ helpers
 
     /** Button words in your phone's language, read from the Settings app, plus common ones. */
-    private String[] labels(String[] settingsKeys, String... extra) {
+    private String[] labels(String settingsKey, String... extra) {
         Set<String> out = new LinkedHashSet<>();
         try {
             Context settings = createPackageContext("com.android.settings", 0);
             Resources r = settings.getResources();
-            for (String key : settingsKeys) {
-                int id = r.getIdentifier(key, "string", "com.android.settings");
-                if (id != 0) out.add(r.getString(id));
-            }
+            int id = r.getIdentifier(settingsKey, "string", "com.android.settings");
+            if (id != 0) out.add(r.getString(id));
         } catch (Exception ignored) {
         }
         for (String s : extra) if (s != null) out.add(s);
@@ -391,7 +510,7 @@ public class BoostAccessibility extends AccessibilityService {
         try {
             PackageManager pm = getPackageManager();
             ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
-            return String.valueOf(ai.loadLabel(pm));
+            return names.get(ai, pm);
         } catch (PackageManager.NameNotFoundException e) {
             return null;
         }
@@ -405,62 +524,48 @@ public class BoostAccessibility extends AccessibilityService {
     }
 
     /**
-     * Walks the screen ourselves. Android's own text search misses screens built with
-     * Jetpack Compose, which is what Android 15's App info page uses.
+     * What matters on the screen, found in one pass. We walk it ourselves because Android's own
+     * text search misses screens built with Jetpack Compose, like Android 15's App info page.
      */
-    private static List<AccessibilityNodeInfo> allNodes(AccessibilityNodeInfo root) {
-        List<AccessibilityNodeInfo> out = new ArrayList<>();
-        java.util.ArrayDeque<AccessibilityNodeInfo> todo = new java.util.ArrayDeque<>();
-        todo.add(root);
-        while (!todo.isEmpty() && out.size() < 600) {
-            AccessibilityNodeInfo n = todo.poll();
-            out.add(n);
-            for (int i = 0; i < n.getChildCount(); i++) {
-                AccessibilityNodeInfo c = n.getChild(i);
-                if (c != null) todo.add(c);
-            }
-        }
-        return out;
-    }
+    private static final class Page {
+        boolean titleFound;
+        /** A button whose whole text is one of the words (so "Force stop?" titles don't count); earlier words win. */
+        AccessibilityNodeInfo button;
+        AccessibilityNodeInfo dialogOk;
 
-    private static String textOf(AccessibilityNodeInfo n) {
-        CharSequence t = n.getText() != null ? n.getText() : n.getContentDescription();
-        return t == null ? null : t.toString().trim();
-    }
-
-    private static boolean hasText(AccessibilityNodeInfo root, String text) {
-        for (AccessibilityNodeInfo n : allNodes(root)) {
-            String t = textOf(n);
-            if (t != null && t.equalsIgnoreCase(text)) return true;
-        }
-        return false;
-    }
-
-    private static AccessibilityNodeInfo byId(AccessibilityNodeInfo root, String id) {
-        for (AccessibilityNodeInfo n : allNodes(root)) {
-            if (id.equals(n.getViewIdResourceName())) return clickable(n);
-        }
-        return null;
-    }
-
-    /** A button whose whole text is one of these words (so "Force stop?" titles don't count). */
-    private static AccessibilityNodeInfo findByExactText(AccessibilityNodeInfo root, String[] words) {
-        List<AccessibilityNodeInfo> nodes = allNodes(root);
-        for (String w : words) {
-            for (AccessibilityNodeInfo n : nodes) {
-                String t = textOf(n);
-                if (t != null && t.equalsIgnoreCase(w)) {
-                    AccessibilityNodeInfo c = clickable(n);
-                    if (c != null) return c;
+        Page(AccessibilityNodeInfo root, String title, String[] words) {
+            int best = words.length;
+            ArrayDeque<AccessibilityNodeInfo> todo = new ArrayDeque<>();
+            todo.add(root);
+            for (int seen = 0; seen < 600 && !todo.isEmpty(); seen++) {
+                AccessibilityNodeInfo n = todo.poll();
+                CharSequence c = n.getText() != null ? n.getText() : n.getContentDescription();
+                if (c != null) {
+                    String t = c.toString().trim();
+                    if (t.equalsIgnoreCase(title)) titleFound = true;
+                    for (int w = 0; w < best; w++) {
+                        if (!t.equalsIgnoreCase(words[w])) continue;
+                        AccessibilityNodeInfo b = clickable(n);
+                        if (b != null) {
+                            button = b;
+                            best = w;
+                        }
+                        break;
+                    }
+                }
+                if (dialogOk == null && "android:id/button1".equals(n.getViewIdResourceName())) dialogOk = clickable(n);
+                if (dialogOk != null || (titleFound && best == 0)) return;   // got all we need
+                for (int i = 0; i < n.getChildCount(); i++) {
+                    AccessibilityNodeInfo child = n.getChild(i);
+                    if (child != null) todo.add(child);
                 }
             }
         }
-        return null;
     }
 
-    /** Debug builds only: logs what the helper sees, to tune it for other phones. */
+    /** Debug builds only: logs the page it gave up on, to tune it for other phones. */
     private void debugDump(AccessibilityNodeInfo root) {
-        Log.d(TAG, "step stage=" + stage + " app=" + currentLabel + " root=" + (root == null ? null : root.getPackageName()));
+        Log.d(TAG, "gave up, stage=" + stage + " app=" + currentLabel + " root=" + (root == null ? null : root.getPackageName()));
         if (root != null) dumpNode(root, 0);
     }
 

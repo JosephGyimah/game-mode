@@ -24,25 +24,25 @@ public class AppSortTest {
     @Test
     public void tickedAppsComeFirstThenAToZ() {
         List<AppEntry> apps = new ArrayList<>(Arrays.asList(
-                app("Zoom"), app("Chrome"), app("Whatsapp"), app("Banking"), app("Freefire")));
-        AppEntry.sortForDisplay(apps,
+                app("Banking"), app("Chrome"), app("Freefire"), app("Whatsapp"), app("Zoom")));
+        apps = AppEntry.tickedFirst(apps,
                 new HashSet<>(Collections.singletonList("com.freefire")),   // Net
-                new HashSet<>(Collections.singletonList("com.whatsapp")));  // Keep
+                new HashSet<>(Collections.singletonList("com.whatsapp")), new HashSet<>());  // Keep
         assertEquals(Arrays.asList("Freefire", "Whatsapp", "Banking", "Chrome", "Zoom"), labels(apps));
     }
 
     @Test
     public void preinstalledAppsChosenToCloseAlsoGoOnTop() {
-        List<AppEntry> apps = new ArrayList<>(Arrays.asList(app("Zoom"), app("Camera"), app("Chrome")));
-        AppEntry.sortForDisplay(apps, new HashSet<>(), new HashSet<>(),
+        List<AppEntry> apps = new ArrayList<>(Arrays.asList(app("Alarm"), app("Camera"), app("Zoom")));
+        apps = AppEntry.tickedFirst(apps, new HashSet<>(), new HashSet<>(),
                 new HashSet<>(Collections.singletonList("com.camera")));
-        assertEquals(Arrays.asList("Camera", "Chrome", "Zoom"), labels(apps));
+        assertEquals(Arrays.asList("Camera", "Alarm", "Zoom"), labels(apps));
     }
 
     @Test
-    public void nothingTickedIsPlainAToZ() {
-        List<AppEntry> apps = new ArrayList<>(Arrays.asList(app("b"), app("C"), app("a")));
-        AppEntry.sortForDisplay(apps, new HashSet<>(), new HashSet<>());
+    public void nothingTickedKeepsAToZ() {
+        List<AppEntry> apps = new ArrayList<>(Arrays.asList(app("a"), app("b"), app("C")));
+        apps = AppEntry.tickedFirst(apps, new HashSet<>(), new HashSet<>(), new HashSet<>());
         assertEquals(Arrays.asList("a", "b", "C"), labels(apps));
     }
 }
