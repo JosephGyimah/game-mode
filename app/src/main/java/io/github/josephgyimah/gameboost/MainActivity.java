@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.net.VpnService;
@@ -27,6 +28,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * The screen. It runs in its own ":ui" process so that, once you leave it, Android
@@ -41,10 +44,13 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     private static final Runnable KILL = () -> android.os.Process.killProcess(android.os.Process.myPid());
     /** True after we sent you to Settings, so coming back returns to this screen. */
     private boolean openedSettings;
+    /** Talks to the background part and loads apps, so the screen never waits for either. */
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
     private AppAdapter adapter;
+    private CheckBox autoOff, showSystem;
     private TextView status, closer;
     private Button boost, toggle, closeApps;
-    private boolean running, autoClose;
+    private boolean connected, running, autoClose;
 
     /** What to do once the VPN permission comes back. */
     private boolean waitingForVpn;
@@ -70,16 +76,13 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         boost = findViewById(R.id.boost);
         toggle = findViewById(R.id.toggle);
         closeApps = findViewById(R.id.closeApps);
-        CheckBox autoOff = findViewById(R.id.autoOff);
-        CheckBox showSystem = findViewById(R.id.showSystem);
+        autoOff = findViewById(R.id.autoOff);
+        showSystem = findViewById(R.id.showSystem);
         EditText search = findViewById(R.id.search);
         ListView list = findViewById(R.id.list);
 
         adapter = new AppAdapter(this, this);
         list.setAdapter(adapter);
-
-        Bundle prefs = Remote.prefs(this);
-        adapter.setChoices(set(prefs, "allowed"), set(prefs, "keep"), set(prefs, "closeSystem"));
 
         boost.setOnClickListener(v -> {
             if (running) Remote.stop(this);
@@ -94,14 +97,6 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         closeApps.setOnClickListener(v -> closeApps(null));
         closer.setOnClickListener(v -> setUpCloser());
 
-        autoOff.setChecked(prefs.getBoolean("autoOff", true));
-        autoOff.setOnCheckedChangeListener((b, on) -> Remote.flag(this, "autoOff", on));
-        boolean sys = prefs.getBoolean("showSystem", false);
-        showSystem.setChecked(sys);
-        showSystem.setOnCheckedChangeListener((b, on) -> {
-            Remote.flag(this, "showSystem", on);
-            loadApps(on);
-        });
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { adapter.filter(s.toString()); }
@@ -112,7 +107,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 3);
         }
-        loadApps(sys);
+        io.execute(this::firstLoad);
     }
 
     private static Set<String> set(Bundle b, String key) {
@@ -154,28 +149,66 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     @Override
     protected void onDestroy() {
         adapter.trim();
+        io.shutdown();
         super.onDestroy();
     }
 
-    private void loadApps(boolean showSystem) {
-        new Thread(() -> {
-            if (!Remote.prefs(this).getBoolean("seeded")) {
-                // First run: tick the safe-to-close preinstalled apps (Camera, Global search...).
-                Remote.seed(this, Closer.safeSystemApps(getApplicationContext()));
-            }
-            Bundle prefs = Remote.prefs(this);
-            List<AppEntry> apps = AppEntry.loadAll(getApplicationContext(), showSystem);
-            runOnUiThread(() -> {
-                adapter.setChoices(set(prefs, "allowed"), set(prefs, "keep"), set(prefs, "closeSystem"));
-                adapter.setApps(apps);
+    /** Fills the screen in: status and settings first, then the app list. */
+    private void firstLoad() {
+        Bundle s = Remote.status(this);
+        Bundle prefs = Remote.prefs(this);
+        boolean system = prefs.getBoolean("showSystem", false);
+        runOnUiThread(() -> {
+            show(s);
+            autoOff.setChecked(prefs.getBoolean("autoOff", true));
+            autoOff.setOnCheckedChangeListener((b, on) -> Remote.flag(this, "autoOff", on));
+            showSystem.setChecked(system);
+            showSystem.setOnCheckedChangeListener((b, on) -> {
+                Remote.flag(this, "showSystem", on);
+                io.execute(() -> loadApps(on));
             });
-        }, "boost-load").start();
+        });
+        loadApps(system);
+    }
+
+    /** Runs on the io thread. */
+    private void loadApps(boolean system) {
+        List<ApplicationInfo> installed = getPackageManager().getInstalledApplications(0);
+        Labels labels = Labels.open(this);
+        List<AppEntry> apps = AppEntry.loadAll(this, installed, labels, system);
+        showApps(apps);
+        Bundle prefs = Remote.prefs(this);
+        if (!prefs.getBoolean("seeded")) {
+            // First run: tick the safe-to-close preinstalled apps (Camera, Global search...).
+            // This reads every app's name, so the list is shown first.
+            Remote.seed(this, Closer.safeSystemApps(this, installed, labels));
+            showApps(apps);
+        } else {
+            // Remember the names of ticked apps that aren't in the list, so auto-close has them ready.
+            Set<String> close = set(prefs, "closeSystem");
+            for (ApplicationInfo ai : installed) if (close.contains(ai.packageName)) labels.get(ai, getPackageManager());
+        }
+        labels.finish(this, installed);
+    }
+
+    private void showApps(List<AppEntry> apps) {
+        runOnUiThread(() -> {
+            // Read the ticks here, on the screen's own thread, so a tick you just made is never lost.
+            Bundle prefs = Remote.prefs(this);
+            adapter.setApps(apps, set(prefs, "allowed"), set(prefs, "keep"), set(prefs, "closeSystem"));
+            handler.post(this::reportFullyDrawn);
+        });
     }
 
     // ------------------------------------------------------------------ status
 
     private void refresh() {
-        Bundle s = Remote.status(this);
+        // Until the first answer is in, the background part may still be starting: don't wait for it here.
+        if (connected) show(Remote.status(this));
+    }
+
+    private void show(Bundle s) {
+        connected = true;
         running = s.getBoolean("running");
         autoClose = s.getBoolean("autoClose");
         if (running) {
@@ -218,8 +251,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     @Override
     public void onPlay(AppEntry app) {
         Remote.tick(this, "allowed", app.pkg, true);   // the game always keeps its internet
-        Bundle prefs = Remote.prefs(this);
-        adapter.setChoices(set(prefs, "allowed"), set(prefs, "keep"), set(prefs, "closeSystem"));
+        adapter.allow(app.pkg);
         startBlocking(app.pkg, true);
     }
 
@@ -260,7 +292,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
 
     /** Closes background apps (in the background process), then opens the game if there is one. */
     private void closeApps(String game) {
-        refresh();
+        show(Remote.status(this));
         if (!autoClose && game == null) {
             Toast.makeText(this, R.string.closer_none_short, Toast.LENGTH_LONG).show();
             setUpCloser();

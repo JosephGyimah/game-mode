@@ -52,6 +52,7 @@ final class AppAdapter extends BaseAdapter {
     };
     private ExecutorService iconLoader;
 
+    private List<AppEntry> aToZ = new ArrayList<>();
     private List<AppEntry> all = new ArrayList<>();
     private List<AppEntry> shown = new ArrayList<>();
     private String query = "";
@@ -71,22 +72,23 @@ final class AppAdapter extends BaseAdapter {
         closeLabel = ctx.getString(R.string.close);
     }
 
-    void setApps(List<AppEntry> apps) {
-        all = new ArrayList<>(apps);
+    /** apps must already be A to Z. */
+    void setApps(List<AppEntry> apps, Set<String> allowed, Set<String> keep, Set<String> closeSystem) {
+        aToZ = apps;
+        this.allowed = allowed;
+        this.keep = keep;
+        this.closeSystem = closeSystem;
         resort();
+    }
+
+    /** The game you boost always keeps its internet. */
+    void allow(String pkg) {
+        if (allowed.add(pkg)) resort();
     }
 
     void filter(String q) {
         query = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
         applyFilter();
-    }
-
-    /** New ticks (for example after ▶ allowed a game); ticked apps move up. */
-    void setChoices(Set<String> allowed, Set<String> keep, Set<String> closeSystem) {
-        this.allowed = new HashSet<>(allowed);
-        this.keep = new HashSet<>(keep);
-        this.closeSystem = new HashSet<>(closeSystem);
-        resort();
     }
 
     /** Frees icon memory; called when the screen is hidden. */
@@ -99,7 +101,7 @@ final class AppAdapter extends BaseAdapter {
     }
 
     private void resort() {
-        AppEntry.sortForDisplay(all, allowed, keep, closeSystem);
+        all = AppEntry.tickedFirst(aToZ, allowed, keep, closeSystem);
         applyFilter();
     }
 
@@ -197,6 +199,7 @@ final class AppAdapter extends BaseAdapter {
         v.setImageDrawable(null);
         if (iconLoader == null) iconLoader = Executors.newSingleThreadExecutor();
         iconLoader.execute(() -> {
+            if (!pkg.equals(v.getTag())) return;   // already scrolled away
             Bitmap b = smallIcon(pkg);
             if (b == null) return;
             main.post(() -> {

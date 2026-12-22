@@ -20,6 +20,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
+        android:text="@string/status_off"
         android:textColor="#FFFFFF"
         android:textSize="15sp" />
 
@@ -46,7 +47,8 @@
             style="?android:attr/buttonBarButtonStyle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1" />
+            android:layout_weight="1"
+            android:text="@string/toggle_on" />
 
         <Button
             android:id="@+id/closeApps"
@@ -65,8 +67,10 @@
         android:layout_marginTop="8dp"
         android:background="@color/card"
         android:padding="10dp"
+        android:text="@string/closer_none"
         android:textColor="#FFFFFF"
-        android:textSize="13sp" />
+        android:textSize="13sp"
+        android:visibility="gone" />
 
     <CheckBox
         android:id="@+id/autoOff"

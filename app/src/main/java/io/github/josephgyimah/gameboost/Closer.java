@@ -58,12 +58,12 @@ final class Closer {
      * Preinstalled apps on the default safe-to-close list. Reads every app's name, which
      * is heavy, so the screen does it once (not the always-running background part).
      */
-    static ArrayList<String> safeSystemApps(Context c) {
+    static ArrayList<String> safeSystemApps(Context c, List<ApplicationInfo> installed, Labels labels) {
         PackageManager pm = c.getPackageManager();
         ArrayList<String> out = new ArrayList<>();
-        for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+        for (ApplicationInfo ai : installed) {
             if (!AppEntry.isSystem(ai) || (ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0) continue;
-            if (CloseLogic.safeSystemApp(ai.packageName, String.valueOf(ai.loadLabel(pm)))) out.add(ai.packageName);
+            if (CloseLogic.safeSystemApp(ai.packageName, labels.get(ai, pm))) out.add(ai.packageName);
         }
         return out;
     }
@@ -74,10 +74,6 @@ final class Closer {
         if (prefs.seeded()) return;
         for (String p : safe) prefs.setCloseSystem(p, true);
         prefs.setSeeded();
-    }
-
-    static void seedDefaults(Context c) {
-        seedDefaults(c, safeSystemApps(c));
     }
 
     /** Running apps you didn't protect: your own apps, plus preinstalled ones you chose to close. */
@@ -93,6 +89,8 @@ final class Closer {
 
         List<String> out = new ArrayList<>();
         for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+            // Switched-off apps and add-ons with no code can't be running: don't waste time on them.
+            if (!ai.enabled || ((ai.flags & ApplicationInfo.FLAG_HAS_CODE) == 0 && ai.splitSourceDirs == null)) continue;
             boolean system = AppEntry.isSystem(ai);                              // phone's own apps
             boolean stopped = (ai.flags & ApplicationInfo.FLAG_STOPPED) != 0;      // already stopped
             boolean persistent = (ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0;

@@ -1,11 +1,11 @@
 # Game Boost
 
-A tiny Android app for gaming. No root, no extra apps, about 50 KB.
+A tiny Android app for gaming. No root, no extra apps, about 55 KB.
 
 - **BOOST:** one tap blocks every app's internet except the ones you allow, and closes background apps.
 - **Tap a game, then Boost:** does the same, then opens the game, and turns itself off when you leave it.
 - **No lag added:** allowed apps skip the blocker completely.
-- **Light:** about 11 to 20 MB while running.
+- **Light:** does nothing at all when boost is off, and almost nothing while it's on.
 
 ## Install
 
@@ -41,4 +41,4 @@ Ticked apps are shown first.
 
 ## Build and tests
 
-Every push to `main` builds the APK onto the `latest` release and runs unit tests, lint and 13 tests on an Android 15 emulator.
+Every push to `main` builds the APK onto the `latest` release and runs unit tests, lint and 18 tests on an Android 15 emulator, including tapping through the real screen. A second emulator measures speed and memory (`ci/bench.sh`).

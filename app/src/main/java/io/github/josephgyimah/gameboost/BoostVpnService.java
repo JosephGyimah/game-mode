@@ -12,13 +12,14 @@ import android.content.pm.ServiceInfo;
 import android.graphics.drawable.Icon;
 import android.net.VpnService;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.MessageQueue;
 import android.os.ParcelFileDescriptor;
-import android.os.Process;
 import android.service.quicksettings.TileService;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
-import android.system.StructPollfd;
 
 import java.io.FileDescriptor;
 import java.io.IOException;
@@ -47,7 +48,7 @@ public class BoostVpnService extends VpnService {
     static volatile boolean testIncludeSelf;
 
     private static BoostVpnService instance;
-    private Worker worker;
+    private Dropper dropper;
     private int lastStartId;
 
     // ---- easy calls for the rest of the app ----
@@ -67,7 +68,7 @@ public class BoostVpnService extends VpnService {
 
     /** Rebuilds the VPN with the latest allowed list, if it's on. Safe to call from any thread. */
     static void refresh(Context c) {
-        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+        new Handler(Looper.getMainLooper()).post(() -> {
             BoostVpnService s = instance;
             if (s != null && running && !s.establish()) s.shutDown();
         });
@@ -96,7 +97,7 @@ public class BoostVpnService extends VpnService {
 
     @Override
     public void onDestroy() {
-        stopWorker();
+        stopDropper();
         running = false;
         if (instance == this) instance = null;
         updateTile();
@@ -116,7 +117,7 @@ public class BoostVpnService extends VpnService {
                 .addAddress("fd00:6762:6f6f:7374::1", 128)
                 .addRoute("::", 0)
                 .setMetered(false)
-                .setBlocking(false) // we wait in poll() instead
+                .setBlocking(false)
                 .setConfigureIntent(openAppIntent());
         int count = 0;
         for (String pkg : allowed) {
@@ -142,10 +143,9 @@ public class BoostVpnService extends VpnService {
         }
         if (tun == null) return false;
 
-        // Start the new reader before closing the old one so nothing leaks in between.
-        Worker old = worker;
-        worker = new Worker(tun);
-        worker.start();
+        // Start the new one before closing the old one so nothing leaks in between.
+        Dropper old = dropper;
+        dropper = new Dropper(tun);
         if (old != null) old.stop();
 
         allowedCount = count;
@@ -156,18 +156,20 @@ public class BoostVpnService extends VpnService {
     }
 
     private void shutDown() {
-        stopWorker();
+        stopDropper();
         running = false;
+        BoostAccessibility a = BoostAccessibility.instance;
+        if (a != null) a.watch(null);     // nothing left to turn off when you leave the game
         stopForeground(STOP_FOREGROUND_REMOVE);
         // Only stop if no newer "turn on" arrived meanwhile (quick off-then-on taps).
         stopSelf(lastStartId);
         updateTile();
     }
 
-    private void stopWorker() {
-        if (worker != null) {
-            worker.stop();
-            worker = null;
+    private void stopDropper() {
+        if (dropper != null) {
+            dropper.stop();
+            dropper = null;
         }
     }
 
@@ -215,96 +217,52 @@ public class BoostVpnService extends VpnService {
     }
 
     /**
-     * Reads and drops packets. It sleeps in poll() until a blocked app sends
-     * something, so it uses no CPU while nothing is happening. A pipe wakes it to stop.
+     * Counts and drops packets, with no thread of its own. The first blocked packet wakes it;
+     * it empties the queue, then rests a few seconds. While it rests, blocked packets just pile
+     * up in a small queue and Android throws away what doesn't fit, so an app that keeps
+     * retrying can't keep the processor busy during your game.
      */
-    private static final class Worker implements Runnable {
+    private static final class Dropper implements MessageQueue.OnFileDescriptorEventListener, Runnable {
+        private static final long REST_MS = 3000;
+        /** Only the start of each packet is read; the rest is discarded anyway. */
+        private static final byte[] BUF = new byte[64];
+
         private final ParcelFileDescriptor tun;
-        private ParcelFileDescriptor wakeRead, wakeWrite;
-        private Thread thread;
+        private final Handler handler = new Handler(Looper.getMainLooper());
+        private boolean stopped;
 
-        Worker(ParcelFileDescriptor tun) {
+        Dropper(ParcelFileDescriptor tun) {
             this.tun = tun;
+            run();
         }
 
-        void start() {
-            try {
-                ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
-                wakeRead = pipe[0];
-                wakeWrite = pipe[1];
-            } catch (IOException e) {
-                // No pipe: still works, it just stops when the tunnel closes.
-            }
-            thread = new Thread(this, "boost-drop");
-            thread.start();
-        }
-
-        void stop() {
-            try {
-                if (wakeWrite != null) Os.write(wakeWrite.getFileDescriptor(), new byte[]{1}, 0, 1);
-            } catch (ErrnoException | InterruptedIOException ignored) {
-            }
-            if (thread != null) {
-                try {
-                    thread.join(500);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                }
-            }
-            closeQuietly(tun);
-            closeQuietly(wakeRead);
-            closeQuietly(wakeWrite);
+        /** Sleep until a blocked app sends something. */
+        @Override
+        public void run() {
+            if (!stopped) Looper.getMainLooper().getQueue()
+                    .addOnFileDescriptorEventListener(tun.getFileDescriptor(), EVENT_INPUT, this);
         }
 
         @Override
-        public void run() {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
-            FileDescriptor fd = tun.getFileDescriptor();
-            StructPollfd tunPoll = new StructPollfd();
-            tunPoll.fd = fd;
-            tunPoll.events = (short) OsConstants.POLLIN;
-            StructPollfd[] fds;
-            StructPollfd wakePoll = null;
-            if (wakeRead != null) {
-                wakePoll = new StructPollfd();
-                wakePoll.fd = wakeRead.getFileDescriptor();
-                wakePoll.events = (short) OsConstants.POLLIN;
-                fds = new StructPollfd[]{tunPoll, wakePoll};
-            } else {
-                fds = new StructPollfd[]{tunPoll};
+        public int onFileDescriptorEvents(FileDescriptor fd, int events) {
+            if (stopped || (events & EVENT_ERROR) != 0) return 0;
+            try {
+                // The queue holds 500 packets at most; the limit is only a safety net.
+                for (int i = 0; i < 2000 && Os.read(fd, BUF, 0, BUF.length) > 0; i++) blocked++;
+            } catch (ErrnoException e) {
+                if (e.errno != OsConstants.EAGAIN && e.errno != OsConstants.EINTR) return 0;
+            } catch (InterruptedIOException ignored) {
             }
-            byte[] buf = new byte[32767];
-            int bad = OsConstants.POLLERR | OsConstants.POLLHUP | OsConstants.POLLNVAL;
-            while (true) {
-                try {
-                    Os.poll(fds, -1);
-                } catch (ErrnoException e) {
-                    if (e.errno == OsConstants.EINTR) continue;
-                    return;
-                }
-                if (wakePoll != null && wakePoll.revents != 0) return;
-                if ((tunPoll.revents & bad) != 0) return;
-                if ((tunPoll.revents & OsConstants.POLLIN) == 0) continue;
-                // Drain everything waiting, then go back to sleep.
-                while (true) {
-                    try {
-                        int n = Os.read(fd, buf, 0, buf.length);
-                        if (n <= 0) break;
-                        blocked++;
-                    } catch (ErrnoException e) {
-                        if (e.errno == OsConstants.EAGAIN) break;
-                        return;
-                    } catch (InterruptedIOException e) {
-                        return;
-                    }
-                }
-            }
+            handler.postDelayed(this, REST_MS);
+            return 0;     // stop listening until the rest is over
         }
 
-        private static void closeQuietly(ParcelFileDescriptor p) {
-            if (p == null) return;
+        void stop() {
+            stopped = true;
+            handler.removeCallbacks(this);
+            Looper.getMainLooper().getQueue().removeOnFileDescriptorEventListener(tun.getFileDescriptor());
             try {
-                p.close();
+                tun.close();
             } catch (IOException ignored) {
             }
         }
