@@ -14,7 +14,7 @@
         tools:ignore="QueryAllPackagesPermission" />
 
     <!-- Graphics-chip drawing is only on for the screen; the background part's small
-         "Closing apps" card doesn't need it, and it would keep megabytes in memory. -->
+         "Closing apps" card doesn't need it. -->
     <application
         android:allowBackup="false"
         android:hardwareAccelerated="false"

@@ -96,6 +96,11 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         });
         closeApps.setOnClickListener(v -> closeApps(null));
         closer.setOnClickListener(v -> setUpCloser());
+        findViewById(R.id.help).setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle(R.string.help_title)
+                .setMessage(R.string.help_message)
+                .setPositiveButton(android.R.string.ok, null)
+                .show());
 
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
