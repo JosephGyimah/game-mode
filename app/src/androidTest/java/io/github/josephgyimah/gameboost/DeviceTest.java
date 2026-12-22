@@ -435,11 +435,11 @@ public class DeviceTest {
 
     /** Taps the thing with exactly this text, like a finger would. */
     private void tap(String text) {
-        assertTrue("\"" + text + "\" isn't on the screen", waitFor(() -> node(text) != null, 15000));
-        android.view.accessibility.AccessibilityNodeInfo n = node(text);
-        while (n != null && !n.isClickable()) n = n.getParent();
-        assertTrue("\"" + text + "\" can't be tapped", n != null
-                && n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK));
+        assertTrue("\"" + text + "\" isn't on the screen or can't be tapped", waitFor(() -> {
+            android.view.accessibility.AccessibilityNodeInfo n = node(text);
+            while (n != null && !n.isClickable()) n = n.getParent();
+            return n != null && n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+        }, 15000));
     }
 
     private void startVpn() {
