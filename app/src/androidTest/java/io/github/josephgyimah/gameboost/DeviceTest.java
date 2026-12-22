@@ -312,8 +312,9 @@ public class DeviceTest {
             if (i > 0) assertTrue(col.compare(first.get(i - 1).label, first.get(i).label) <= 0);
         }
         Labels names = Labels.open(ctx);
+        assertEquals("Force stop", names.forceStop(ctx));
         for (ApplicationInfo ai : installed) {
-            assertEquals(String.valueOf(ai.loadLabel(pm)).replace('\n', ' '), names.get(ai, pm));
+            assertEquals(String.valueOf(ai.loadLabel(pm)).replace('\n', ' ').trim(), names.get(ai, pm));
         }
     }
 
@@ -417,9 +418,14 @@ public class DeviceTest {
     }
 
     private void search(String text) {
-        android.view.accessibility.AccessibilityNodeInfo box = ui.getRootInActiveWindow()
-                .findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT);
-        if (box == null) box = node("Search apps");
+        android.view.accessibility.AccessibilityNodeInfo box = null;
+        java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo> todo = new java.util.ArrayDeque<>();
+        todo.add(ui.getRootInActiveWindow());
+        while (box == null && !todo.isEmpty()) {
+            android.view.accessibility.AccessibilityNodeInfo n = todo.poll();
+            if (n.isEditable()) box = n;
+            for (int i = 0; i < n.getChildCount(); i++) if (n.getChild(i) != null) todo.add(n.getChild(i));
+        }
         assertTrue("no search box", box != null);
         Bundle b = new Bundle();
         b.putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
@@ -429,11 +435,11 @@ public class DeviceTest {
 
     /** Taps the thing with exactly this text, like a finger would. */
     private void tap(String text) {
-        assertTrue("\"" + text + "\" isn't on the screen", waitFor(() -> node(text) != null, 15000));
-        android.view.accessibility.AccessibilityNodeInfo n = node(text);
-        while (n != null && !n.isClickable()) n = n.getParent();
-        assertTrue("\"" + text + "\" can't be tapped", n != null
-                && n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK));
+        assertTrue("\"" + text + "\" isn't on the screen or can't be tapped", waitFor(() -> {
+            android.view.accessibility.AccessibilityNodeInfo n = node(text);
+            while (n != null && !n.isClickable()) n = n.getParent();
+            return n != null && n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+        }, 15000));
     }
 
     private void startVpn() {

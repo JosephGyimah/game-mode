@@ -2,11 +2,9 @@ package io.github.josephgyimah.gameboost;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.content.res.Resources;
 import android.graphics.PixelFormat;
 import android.view.Gravity;
 import android.view.View;
@@ -26,9 +24,7 @@ import android.widget.Toast;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Optional helper with two jobs:
@@ -115,17 +111,16 @@ public class BoostAccessibility extends AccessibilityService {
             done.done(0, "auto-tap");
             return;
         }
-        if (forceStopLabels == null) {
-            forceStopLabels = labels("force_stop",
-                    "Force stop", "Stop", "强行停止", "结束运行", "強制停止");
-            okLabels = labels("dlg_ok", getString(android.R.string.ok), "OK", "确定", "Force stop");
-        }
+        names = Labels.open(this);
+        // Your phone's own words first, then common ones.
+        forceStopLabels = new String[]{names.forceStop(this),
+                "Force stop", "Stop", "强行停止", "结束运行", "強制停止"};
+        okLabels = new String[]{names.ok(this), getString(android.R.string.ok), "OK", "确定", "Force stop"};
         queue = new ArrayList<>(packages);
         retry = new ArrayList<>();
         retried = false;
         index = 0;
         closed = 0;
-        names = Labels.open(this);
         onDone = done;
         listen(CLOSING);
         showOverlay();
@@ -496,20 +491,6 @@ public class BoostAccessibility extends AccessibilityService {
     }
 
     // ------------------------------------------------------------------ helpers
-
-    /** Button words in your phone's language, read from the Settings app, plus common ones. */
-    private String[] labels(String settingsKey, String... extra) {
-        Set<String> out = new LinkedHashSet<>();
-        try {
-            Context settings = createPackageContext("com.android.settings", 0);
-            Resources r = settings.getResources();
-            int id = r.getIdentifier(settingsKey, "string", "com.android.settings");
-            if (id != 0) out.add(r.getString(id));
-        } catch (Exception ignored) {
-        }
-        for (String s : extra) if (s != null) out.add(s);
-        return out.toArray(new String[0]);
-    }
 
     private String labelOf(String pkg) {
         try {
