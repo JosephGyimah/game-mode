@@ -11,6 +11,19 @@ android {
         targetSdk 35
         versionCode 1
         versionName '1.0'
+        manifestPlaceholders = [label: 'Dummy app']
+    }
+    // Several copies, so the tests can close many apps in one go.
+    flavorDimensions 'copy'
+    productFlavors {
+        base { dimension 'copy' }
+        (2..8).each { n ->
+            create("d$n") {
+                dimension 'copy'
+                applicationIdSuffix ".d$n"
+                manifestPlaceholders = [label: "Dummy app $n".toString()]
+            }
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

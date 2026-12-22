@@ -168,6 +168,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
             runOnUiThread(() -> {
                 adapter.setChoices(set(prefs, "allowed"), set(prefs, "keep"), set(prefs, "closeSystem"));
                 adapter.setApps(apps);
+                handler.post(this::reportFullyDrawn);
             });
         }, "boost-load").start();
     }

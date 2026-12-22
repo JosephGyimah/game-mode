@@ -2,7 +2,7 @@ name: Test
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'bench-**']
   workflow_dispatch:
 
 jobs:
@@ -40,7 +40,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash ci/emulator-tests.sh; rc=$?; bash ci/measure-memory.sh; exit $rc
+          script: bash ci/emulator-tests.sh; rc=$?; bash ci/measure-memory.sh; bash ci/bench.sh; exit $rc
 
       - name: Upload reports
         if: always()
