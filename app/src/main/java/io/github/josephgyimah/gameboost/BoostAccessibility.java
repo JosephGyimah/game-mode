@@ -45,8 +45,8 @@ public class BoostAccessibility extends AccessibilityService {
     private static final long FIRST_STEP_TIMEOUT_MS = 3500, STEP_TIMEOUT_MS = 2000;
     /** ...but keep waiting up to this long while a slow App info page is still loading. */
     private static final long PAGE_MAX_MS = 12000;
-    /** Look again this often even if Android reports no change. */
-    private static final long LOOK_AGAIN_MS = 250;
+    /** Look again this often: Android reports page changes up to a tenth of a second late. */
+    private static final long LOOK_AGAIN_MS = 40;
     /** How long you can be away from the game before blocking turns off. Tests shorten it. */
     static volatile long leaveGraceMs = 20000;
 
