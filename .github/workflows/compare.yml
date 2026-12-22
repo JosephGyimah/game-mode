@@ -19,9 +19,7 @@ jobs:
           gradle-version: '8.14.3'
       - name: Build both versions
         run: |
-          git worktree add ../old origin/bench-before
-          (cd ../old && gradle --no-daemon :app:assembleRelease)
-          gradle --no-daemon :app:assembleRelease :dummy:assembleDebug
+          gradle --no-daemon testDebugUnitTest lintDebug :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest :dummy:assembleDebug
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -35,7 +33,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash ci/bench.sh app/build/outputs/apk/release/app-release.apk new; bash ci/bench.sh ../old/app/build/outputs/apk/release/app-release.apk old
+          script: bash ci/shots.sh; bash ci/emulator-tests.sh
       - name: Pictures and package contents
         if: always()
         run: |
