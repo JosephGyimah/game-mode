@@ -35,7 +35,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash ci/bench.sh ../old/app/build/outputs/apk/release/app-release.apk old; bash ci/bench.sh app/build/outputs/apk/release/app-release.apk new
+          script: bash ci/bench.sh app/build/outputs/apk/release/app-release.apk new; bash ci/bench.sh ../old/app/build/outputs/apk/release/app-release.apk old
       - name: Pictures and package contents
         if: always()
         run: |
