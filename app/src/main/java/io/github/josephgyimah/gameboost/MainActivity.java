@@ -16,11 +16,14 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.ListView;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -48,6 +51,9 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private AppAdapter adapter;
     private CheckBox autoOff, showSystem;
+    private ListView list;
+    private ImageButton filter;
+    private boolean onlyModified;
     private TextView status, closer;
     private Button boost, toggle, closeApps;
     private boolean connected, running, autoClose;
@@ -79,10 +85,12 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         autoOff = findViewById(R.id.autoOff);
         showSystem = findViewById(R.id.showSystem);
         EditText search = findViewById(R.id.search);
-        ListView list = findViewById(R.id.list);
 
+        list = findViewById(R.id.list);
         adapter = new AppAdapter(this, this);
         list.setAdapter(adapter);
+        filter = findViewById(R.id.filter);
+        filter.setOnClickListener(v -> chooseFilter());
 
         boost.setOnClickListener(v -> {
             if (running) Remote.stop(this);
@@ -180,9 +188,9 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     private void loadApps(boolean system) {
         List<ApplicationInfo> installed = getPackageManager().getInstalledApplications(0);
         Labels labels = Labels.open(this);
-        List<AppEntry> apps = AppEntry.loadAll(this, installed, labels, system);
-        showApps(apps);
         Bundle prefs = Remote.prefs(this);
+        List<AppEntry> apps = AppEntry.loadAll(this, installed, labels, system, choices(prefs));
+        showApps(apps);
         if (!prefs.getBoolean("seeded")) {
             // First run: tick the safe-to-close preinstalled apps (Camera, Global search...).
             // This reads every app's name, so the list is shown first.
@@ -199,10 +207,32 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     private void showApps(List<AppEntry> apps) {
         runOnUiThread(() -> {
             // Read the ticks here, on the screen's own thread, so a tick you just made is never lost.
-            Bundle prefs = Remote.prefs(this);
-            adapter.setApps(apps, set(prefs, "allowed"), set(prefs, "keep"), set(prefs, "closeSystem"));
+            adapter.setApps(apps, choices(Remote.prefs(this)));
+            list.setEmptyView(findViewById(R.id.empty));
             handler.post(this::reportFullyDrawn);
         });
+    }
+
+    private static AppEntry.Choices choices(Bundle prefs) {
+        return new AppEntry.Choices(set(prefs, "allowed"), set(prefs, "keep"), set(prefs, "closeSystem"),
+                prefs.getBoolean("seeded"));
+    }
+
+    /** The button beside the search: all apps, or only the ones you changed. */
+    private void chooseFilter() {
+        PopupMenu m = new PopupMenu(this, filter, Gravity.END);
+        m.getMenu().add(0, 0, 0, R.string.filter_all);
+        m.getMenu().add(0, 1, 1, R.string.filter_modified);
+        m.getMenu().setGroupCheckable(0, true, true);
+        m.getMenu().getItem(onlyModified ? 1 : 0).setChecked(true);
+        m.setOnMenuItemClickListener(i -> {
+            onlyModified = i.getItemId() == 1;
+            filter.setActivated(onlyModified);   // turns bright blue while it hides apps
+            adapter.showOnlyModified(onlyModified);
+            list.setSelection(0);
+            return true;
+        });
+        m.show();
     }
 
     // ------------------------------------------------------------------ status

@@ -23,7 +23,7 @@ If your phone turns the helper off later, allow Game Boost to run in the backgro
 
 ## The list
 
-Ticked apps are shown first. Tap **?** in the search box for a reminder of these.
+Apps you changed are shown first, then the ones ticked by default. The button beside the search switches between **All** and **Modified** (only the apps you changed). Tap **?** in the search box for a reminder of these.
 
 - **Net:** keeps internet while boosting.
 - **Keep:** never closed (tick chat apps so you still get messages).
@@ -41,4 +41,4 @@ Ticked apps are shown first. Tap **?** in the search box for a reminder of these
 
 ## Build and tests
 
-Every push to `main` builds the APK onto the `latest` release and runs unit tests, lint and 19 tests on an Android 15 emulator, including tapping through the real screen. A second emulator measures speed and memory (`ci/bench.sh`).
+Every push to `main` builds the APK onto the `latest` release and runs unit tests, lint and 20 tests on an Android 15 emulator, including tapping through the real screen. A second emulator measures speed and memory (`ci/bench.sh`).

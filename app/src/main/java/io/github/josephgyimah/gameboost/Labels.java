@@ -105,6 +105,12 @@ final class Labels {
         return i.label;
     }
 
+    /** The remembered name, or null. Never opens the app's APK. */
+    String known(ApplicationInfo ai) {
+        Item i = items.get(ai.packageName);
+        return i == null || i.apk != String.valueOf(ai.sourceDir).hashCode() ? null : i.label;
+    }
+
     /** Place in the A to Z order. Call finish() first. */
     int order(String pkg) {
         Item i = items.get(pkg);

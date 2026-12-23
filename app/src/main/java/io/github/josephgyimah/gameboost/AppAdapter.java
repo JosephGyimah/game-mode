@@ -26,7 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The app list. Ticked apps sort to the top. Icons are drawn once at their small
+ * The app list. Apps you changed sort to the top. Icons are drawn once at their small
  * on-screen size (not kept at full size), cached up to about 2 MB, and dropped
  * when you leave the screen.
  */
@@ -58,9 +58,9 @@ final class AppAdapter extends BaseAdapter {
     private String query = "";
     /** The one card whose Boost button is showing, or null. */
     private String expanded;
-    private Set<String> allowed = new HashSet<>();
-    private Set<String> keep = new HashSet<>();
-    private Set<String> closeSystem = new HashSet<>();
+    private AppEntry.Choices choices =
+            new AppEntry.Choices(new HashSet<>(), new HashSet<>(), new HashSet<>(), true);
+    private boolean onlyModified;
     private final String keepLabel, closeLabel;
 
     AppAdapter(Context ctx, Listener listener) {
@@ -73,17 +73,21 @@ final class AppAdapter extends BaseAdapter {
     }
 
     /** apps must already be A to Z. */
-    void setApps(List<AppEntry> apps, Set<String> allowed, Set<String> keep, Set<String> closeSystem) {
+    void setApps(List<AppEntry> apps, AppEntry.Choices choices) {
         aToZ = apps;
-        this.allowed = allowed;
-        this.keep = keep;
-        this.closeSystem = closeSystem;
+        this.choices = choices;
         resort();
     }
 
     /** The game you boost always keeps its internet. */
     void allow(String pkg) {
-        if (allowed.add(pkg)) resort();
+        if (choices.allowed.add(pkg)) resort();
+    }
+
+    /** true = only apps you changed, false = all apps. */
+    void showOnlyModified(boolean on) {
+        onlyModified = on;
+        applyFilter();
     }
 
     void filter(String q) {
@@ -101,16 +105,17 @@ final class AppAdapter extends BaseAdapter {
     }
 
     private void resort() {
-        all = AppEntry.tickedFirst(aToZ, allowed, keep, closeSystem);
+        all = AppEntry.modifiedFirst(aToZ, choices);
         applyFilter();
     }
 
     private void applyFilter() {
-        if (query.isEmpty()) {
+        if (query.isEmpty() && !onlyModified) {
             shown = all;
         } else {
             List<AppEntry> out = new ArrayList<>();
             for (AppEntry a : all) {
+                if (onlyModified && !a.modified(choices)) continue;
                 if (a.label.toLowerCase(Locale.ROOT).contains(query) || a.pkg.contains(query)) out.add(a);
             }
             shown = out;
@@ -148,6 +153,7 @@ final class AppAdapter extends BaseAdapter {
             h = (Holder) view.getTag();
         }
         AppEntry app = getItem(position);
+        Set<String> allowed = choices.allowed;
         h.name.setText(app.label);
         h.pkg.setText(app.pkg);
 
@@ -160,7 +166,7 @@ final class AppAdapter extends BaseAdapter {
         });
 
         // Your apps: "Keep" = never close. Preinstalled apps are never closed unless you tick "Close".
-        Set<String> second = app.system ? closeSystem : keep;
+        Set<String> second = app.system ? choices.closeSystem : choices.keep;
         String list = app.system ? "closeSystem" : "keep";
         h.keep.setText(app.system ? closeLabel : keepLabel);
         h.keep.setOnCheckedChangeListener(null);

@@ -18,15 +18,40 @@ final class AppEntry {
     final boolean system;
     final boolean launchable;
 
-    AppEntry(String pkg, String label, boolean system, boolean launchable) {
+    /** Game Boost ticks "Close" for this one by itself (Camera, Global search...). */
+    final boolean closeByDefault;
+
+    AppEntry(String pkg, String label, boolean system, boolean launchable, boolean closeByDefault) {
         this.pkg = pkg;
         this.label = label;
         this.system = system;
         this.launchable = launchable;
+        this.closeByDefault = closeByDefault;
+    }
+
+    /** Your ticks. */
+    static final class Choices {
+        final Set<String> allowed, keep, closeSystem;
+        /** False only during the very first start, before the default ticks are set. */
+        final boolean seeded;
+
+        Choices(Set<String> allowed, Set<String> keep, Set<String> closeSystem, boolean seeded) {
+            this.allowed = allowed;
+            this.keep = keep;
+            this.closeSystem = closeSystem;
+            this.seeded = seeded;
+        }
+    }
+
+    /** Did you change this app? A tick Game Boost set by itself doesn't count, but removing it does. */
+    boolean modified(Choices c) {
+        return c.allowed.contains(pkg) || c.keep.contains(pkg)
+                || c.closeSystem.contains(pkg) != (closeByDefault && c.seeded);
     }
 
     /** The list's apps, A to Z. Quick once their names are remembered; call it off the main thread. */
-    static List<AppEntry> loadAll(Context c, List<ApplicationInfo> installed, Labels labels, boolean showSystem) {
+    static List<AppEntry> loadAll(Context c, List<ApplicationInfo> installed, Labels labels, boolean showSystem,
+                                  Choices choices) {
         PackageManager pm = c.getPackageManager();
         Set<String> launchable = launchablePackages(pm);
         List<AppEntry> out = new ArrayList<>();
@@ -34,23 +59,35 @@ final class AppEntry {
             if (ai.packageName.equals(c.getPackageName())) continue;
             boolean system = isSystem(ai);
             boolean canLaunch = launchable.contains(ai.packageName);
-            // By default show your own apps plus system apps that have an icon (Chrome, YouTube...).
-            if (!showSystem && system && !canLaunch) continue;
-            out.add(new AppEntry(ai.packageName, labels.get(ai, pm), system, canLaunch));
+            // By default show your own apps plus system apps that have an icon (Chrome, YouTube...),
+            // and any other system app you changed.
+            boolean hidden = !showSystem && system && !canLaunch;
+            String label;
+            if (!hidden || choices.allowed.contains(ai.packageName) || choices.closeSystem.contains(ai.packageName)) {
+                label = labels.get(ai, pm);
+            } else {
+                label = labels.known(ai);
+                if (label == null) continue;
+            }
+            boolean closeByDefault = system && (ai.flags & ApplicationInfo.FLAG_PERSISTENT) == 0
+                    && CloseLogic.safeSystemApp(ai.packageName, label);
+            AppEntry e = new AppEntry(ai.packageName, label, system, canLaunch, closeByDefault);
+            if (!hidden || e.modified(choices)) out.add(e);
         }
         labels.finish(c, installed);
         out.sort((a, b) -> Integer.compare(labels.order(a.pkg), labels.order(b.pkg)));
         return out;
     }
 
-    /** Moves apps you ticked (any box) to the top of an A to Z list, keeping the order otherwise. */
-    static List<AppEntry> tickedFirst(List<AppEntry> aToZ, Set<String> allowed, Set<String> keep, Set<String> closeSystem) {
+    /** Apps you changed first, then the ones ticked by default, then the rest. Each part stays A to Z. */
+    static List<AppEntry> modifiedFirst(List<AppEntry> aToZ, Choices c) {
         List<AppEntry> out = new ArrayList<>(aToZ.size());
+        List<AppEntry> ticked = new ArrayList<>();
         List<AppEntry> rest = new ArrayList<>(aToZ.size());
         for (AppEntry a : aToZ) {
-            boolean ticked = allowed.contains(a.pkg) || keep.contains(a.pkg) || closeSystem.contains(a.pkg);
-            (ticked ? out : rest).add(a);
+            (a.modified(c) ? out : c.closeSystem.contains(a.pkg) ? ticked : rest).add(a);
         }
+        out.addAll(ticked);
         out.addAll(rest);
         return out;
     }

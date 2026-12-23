@@ -298,10 +298,12 @@ public class DeviceTest {
         android.content.pm.PackageManager pm = ctx.getPackageManager();
         new java.io.File(ctx.getFilesDir(), "labels").delete();
         List<ApplicationInfo> installed = pm.getInstalledApplications(0);
+        AppEntry.Choices none = new AppEntry.Choices(new java.util.HashSet<>(), new java.util.HashSet<>(),
+                new java.util.HashSet<>(), true);
         long t0 = SystemClock.elapsedRealtimeNanos();
-        List<AppEntry> first = AppEntry.loadAll(ctx, installed, Labels.open(ctx), true);
+        List<AppEntry> first = AppEntry.loadAll(ctx, installed, Labels.open(ctx), true, none);
         long t1 = SystemClock.elapsedRealtimeNanos();
-        List<AppEntry> second = AppEntry.loadAll(ctx, installed, Labels.open(ctx), true);
+        List<AppEntry> second = AppEntry.loadAll(ctx, installed, Labels.open(ctx), true, none);
         long t2 = SystemClock.elapsedRealtimeNanos();
         Log.i(TAG, "list of " + first.size() + " apps: first " + (t1 - t0) / 1000000 + " ms, then " + (t2 - t1) / 1000000 + " ms");
         assertEquals(first.size(), second.size());
@@ -353,6 +355,34 @@ public class DeviceTest {
         sh("input keyevent KEYCODE_HOME");
         assertTrue("didn't turn off after leaving the game", waitFor(() -> !BoostVpnService.running, 15000));
         assertEquals("helper kept listening", 0, BoostAccessibility.instance.listeningFor());
+    }
+
+    @Test
+    public void yourChangesAreOnTopAndTheFilterShowsOnlyThem() {
+        enableAccessibility();      // so the set-up box doesn't take up room
+        new Prefs(ctx).setKeep(inst.getContext().getPackageName(), false);
+        new Prefs(ctx).setAllowed(DUMMY + ".d5", true);
+        openScreen();
+        assertTrue("Camera isn't ticked by default", waitFor(() -> new Prefs(ctx).seeded(), 20000));
+        assertTrue("your app isn't above the default ticks", waitFor(() -> {
+            android.view.accessibility.AccessibilityNodeInfo mine = node("Dummy app 5"), camera = node("Camera");
+            return mine != null && camera != null && top(mine) < top(camera);
+        }, 10000));
+        tap("Filter apps");
+        tap("Modified");
+        assertTrue("default ticks still shown", waitFor(() -> node("Dummy app 5") != null && node("Camera") == null, 10000));
+        tap("Net");                 // the only row left: undo the change
+        assertTrue("still listed after undoing the change", waitFor(() -> node("No apps here") != null, 10000));
+        assertFalse(new Prefs(ctx).allowed().contains(DUMMY + ".d5"));
+        tap("Filter apps");
+        tap("All");
+        assertTrue("All doesn't bring the apps back", waitFor(() -> node("Camera") != null, 10000));
+    }
+
+    private static int top(android.view.accessibility.AccessibilityNodeInfo n) {
+        android.graphics.Rect r = new android.graphics.Rect();
+        n.getBoundsInScreen(r);
+        return r.top;
     }
 
     @Test
@@ -423,7 +453,8 @@ public class DeviceTest {
         android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
         if (root == null) return null;
         for (android.view.accessibility.AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(text)) {
-            if (n.getText() != null && n.getText().toString().equalsIgnoreCase(text)
+            CharSequence t = n.getText() != null ? n.getText() : n.getContentDescription();
+            if (t != null && t.toString().equalsIgnoreCase(text)
                     && (!n.isEditable() || n.isShowingHintText())) return n;
         }
         return null;
