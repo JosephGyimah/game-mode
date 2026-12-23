@@ -36,7 +36,6 @@ public class BoostProvider extends ContentProvider {
             case "status":
                 out.putBoolean("running", BoostVpnService.running);
                 out.putInt("allowed", BoostVpnService.allowedCount);
-                out.putLong("blocked", BoostVpnService.blocked);
                 out.putBoolean("autoClose", BoostAccessibility.instance != null);
                 break;
             case "prefs":

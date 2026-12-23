@@ -85,9 +85,32 @@ public class DeviceTest {
     public void blocksInternetForAppsNotAllowed() {
         assumeTrue("emulator has no internet", canConnect());
         startVpn();
-        long before = BoostVpnService.blocked;
         assertFalse("blocked app could still connect", canConnect());
-        assertTrue("dropped packets were not counted", BoostVpnService.blocked > before);
+    }
+
+    /** Nothing reads the blocked traffic, so make sure far more than Android's queue holds changes nothing. */
+    @Test
+    public void keepsBlockingWhenABlockedAppFloodsIt() throws Exception {
+        assumeTrue("emulator has no internet", canConnect());
+        startVpn();
+        long t0 = SystemClock.uptimeMillis();
+        try (java.net.DatagramSocket s = new java.net.DatagramSocket()) {
+            byte[] data = new byte[1200];
+            java.net.InetAddress to = java.net.InetAddress.getByName("1.2.3.4");
+            for (int i = 0; i < 5000; i++) s.send(new java.net.DatagramPacket(data, data.length, to, 9));
+        }
+        long took = SystemClock.uptimeMillis() - t0;
+        Log.i(TAG, "5000 blocked packets took " + took + " ms");
+        assertTrue("the blocked app got stuck", took < 10000);
+        assertTrue("traffic left the VPN", onVpn());
+        assertFalse("something got through after the queue was full", canConnect());
+        // The allow list and turning off must still work with a full queue.
+        new Prefs(ctx).setAllowed(ctx.getPackageName(), true);
+        inst.runOnMainSync(() -> BoostVpnService.refresh(ctx));
+        assertTrue("allowed app has no internet", waitFor(DeviceTest::canConnect, 10000));
+        inst.runOnMainSync(() -> BoostVpnService.stop(ctx));
+        assertTrue(waitFor(() -> !BoostVpnService.running, 5000));
+        assertTrue("internet didn't come back", waitFor(DeviceTest::canConnect, 10000));
     }
 
     @Test
@@ -129,10 +152,6 @@ public class DeviceTest {
             inst.runOnMainSync(() -> BoostVpnService.stop(ctx));
             assertTrue("stop #" + i + " hung", waitFor(() -> !BoostVpnService.running, 5000));
         }
-        // No leaked "boost-drop" threads.
-        int workers = 0;
-        for (Thread t : Thread.getAllStackTraces().keySet()) if ("boost-drop".equals(t.getName())) workers++;
-        assertEquals(0, workers);
         assertFalse(BoostVpnService.running);
     }
 
