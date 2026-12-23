@@ -94,6 +94,7 @@ say "boost off, 24 app switches: $(diffload "$a" "$b")"
 
 # ---- work done while a blocked app keeps trying to connect
 open_screen >/dev/null; sleep 3; adb shell input tap $BLOCK; sleep 3
+adb exec-out screencap -p > on.png; echo "PICTURE on.png"; base64 -w 200 on.png; echo "END on.png"
 adb shell input keyevent KEYCODE_HOME; sleep 5
 adb shell dumpsys activity services $APP | grep -q BoostVpnService && say "blocking is on"
 a=$(load); sleep 20; b=$(load)

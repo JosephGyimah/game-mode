@@ -2,7 +2,7 @@ name: Test
 
 on:
   push:
-    branches: [main, 'bench-before', 'bench-poll', faster]
+    branches: [bench-compare]
   workflow_dispatch:
 
 jobs:
