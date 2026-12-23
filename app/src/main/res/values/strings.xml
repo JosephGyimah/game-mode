@@ -14,7 +14,11 @@
     <string name="search_hint">Search apps</string>
     <string name="help_button" translatable="false">\?</string>
     <string name="help_title">What the ticks mean</string>
-    <string name="help_message"><b>Net</b>: keeps internet while boosting\n\n<b>Keep</b>: never closed\n\n<b>Close</b>: preinstalled app that may be closed\n\nTap an app to boost and open it.</string>
+    <string name="filter">Filter apps</string>
+    <string name="filter_all">All</string>
+    <string name="filter_modified">Modified</string>
+    <string name="empty">No apps here</string>
+    <string name="help_message"><b>Net</b>: keeps internet while boosting\n\n<b>Keep</b>: never closed\n\n<b>Close</b>: preinstalled app that may be closed\n\n<b>Modified</b>: apps you changed yourself, always at the top\n\nTap an app to boost and open it.</string>
     <string name="net">Net</string>
     <string name="keep">Keep</string>
     <string name="play">Boost and open</string>
