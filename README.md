@@ -5,7 +5,7 @@ A tiny Android app for gaming. No root, no extra apps, about 55 KB.
 - **BOOST:** one tap blocks every app's internet except the ones you allow, and closes background apps.
 - **Tap a game, then Boost:** does the same, then opens the game, and turns itself off when you leave it.
 - **No lag added:** allowed apps skip the blocker completely.
-- **Light:** does nothing at all when boost is off, and almost nothing while it's on.
+- **Light:** does nothing at all when boost is off, and no work to block traffic while it's on.
 
 ## Install
 
@@ -41,4 +41,4 @@ Apps you changed are shown first, then the ones ticked by default. The button be
 
 ## Build and tests
 
-Every push to `main` builds the APK onto the `latest` release and runs unit tests, lint and 20 tests on an Android 15 emulator, including tapping through the real screen. A second emulator measures speed and memory (`ci/bench.sh`).
+Every push to `main` builds the APK onto the `latest` release and runs unit tests, lint and 21 tests on an Android 15 emulator, including tapping through the real screen. A second emulator measures speed and memory (`ci/bench.sh`).

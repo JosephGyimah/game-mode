@@ -14,16 +14,10 @@ import android.net.VpnService;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.MessageQueue;
 import android.os.ParcelFileDescriptor;
 import android.service.quicksettings.TileService;
-import android.system.ErrnoException;
-import android.system.Os;
-import android.system.OsConstants;
 
-import java.io.FileDescriptor;
 import java.io.IOException;
-import java.io.InterruptedIOException;
 import java.util.Set;
 
 /**
@@ -39,8 +33,6 @@ public class BoostVpnService extends VpnService {
 
     /** True while blocking is on. Read by the screen and the tile. */
     static volatile boolean running;
-    /** Packets dropped since blocking was turned on. */
-    static volatile long blocked;
     /** How many apps can still use the internet. */
     static volatile int allowedCount;
 
@@ -48,7 +40,11 @@ public class BoostVpnService extends VpnService {
     static volatile boolean testIncludeSelf;
 
     private static BoostVpnService instance;
-    private Dropper dropper;
+    /**
+     * Where the blocked traffic ends up. Nobody reads it: a small queue in Android fills up
+     * (500 packets at most) and Android throws away the rest, so blocking takes no work from us.
+     */
+    private ParcelFileDescriptor tunnel;
     private int lastStartId;
 
     // ---- easy calls for the rest of the app ----
@@ -97,7 +93,7 @@ public class BoostVpnService extends VpnService {
 
     @Override
     public void onDestroy() {
-        stopDropper();
+        closeTunnel();
         running = false;
         if (instance == this) instance = null;
         updateTile();
@@ -144,19 +140,18 @@ public class BoostVpnService extends VpnService {
         if (tun == null) return false;
 
         // Start the new one before closing the old one so nothing leaks in between.
-        Dropper old = dropper;
-        dropper = new Dropper(tun);
-        if (old != null) old.stop();
+        ParcelFileDescriptor old = tunnel;
+        tunnel = tun;
+        close(old);
 
         allowedCount = count;
-        if (!running) blocked = 0;
         running = true;
         updateTile();
         return true;
     }
 
     private void shutDown() {
-        stopDropper();
+        closeTunnel();
         running = false;
         BoostAccessibility a = BoostAccessibility.instance;
         if (a != null) a.watch(null);     // nothing left to turn off when you leave the game
@@ -166,10 +161,16 @@ public class BoostVpnService extends VpnService {
         updateTile();
     }
 
-    private void stopDropper() {
-        if (dropper != null) {
-            dropper.stop();
-            dropper = null;
+    private void closeTunnel() {
+        close(tunnel);
+        tunnel = null;
+    }
+
+    private static void close(ParcelFileDescriptor p) {
+        if (p == null) return;
+        try {
+            p.close();
+        } catch (IOException ignored) {
         }
     }
 
@@ -214,57 +215,5 @@ public class BoostVpnService extends VpnService {
         return PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE);
-    }
-
-    /**
-     * Counts and drops packets, with no thread of its own. The first blocked packet wakes it;
-     * it empties the queue, then rests a few seconds. While it rests, blocked packets just pile
-     * up in a small queue and Android throws away what doesn't fit, so an app that keeps
-     * retrying can't keep the processor busy during your game.
-     */
-    private static final class Dropper implements MessageQueue.OnFileDescriptorEventListener, Runnable {
-        private static final long REST_MS = 3000;
-        /** Only the start of each packet is read; the rest is discarded anyway. */
-        private static final byte[] BUF = new byte[64];
-
-        private final ParcelFileDescriptor tun;
-        private final Handler handler = new Handler(Looper.getMainLooper());
-        private boolean stopped;
-
-        Dropper(ParcelFileDescriptor tun) {
-            this.tun = tun;
-            run();
-        }
-
-        /** Sleep until a blocked app sends something. */
-        @Override
-        public void run() {
-            if (!stopped) Looper.getMainLooper().getQueue()
-                    .addOnFileDescriptorEventListener(tun.getFileDescriptor(), EVENT_INPUT, this);
-        }
-
-        @Override
-        public int onFileDescriptorEvents(FileDescriptor fd, int events) {
-            if (stopped || (events & EVENT_ERROR) != 0) return 0;
-            try {
-                // The queue holds 500 packets at most; the limit is only a safety net.
-                for (int i = 0; i < 2000 && Os.read(fd, BUF, 0, BUF.length) > 0; i++) blocked++;
-            } catch (ErrnoException e) {
-                if (e.errno != OsConstants.EAGAIN && e.errno != OsConstants.EINTR) return 0;
-            } catch (InterruptedIOException ignored) {
-            }
-            handler.postDelayed(this, REST_MS);
-            return 0;     // stop listening until the rest is over
-        }
-
-        void stop() {
-            stopped = true;
-            handler.removeCallbacks(this);
-            Looper.getMainLooper().getQueue().removeOnFileDescriptorEventListener(tun.getFileDescriptor());
-            try {
-                tun.close();
-            } catch (IOException ignored) {
-            }
-        }
     }
 }

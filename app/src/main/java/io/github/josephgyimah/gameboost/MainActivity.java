@@ -247,7 +247,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         running = s.getBoolean("running");
         autoClose = s.getBoolean("autoClose");
         if (running) {
-            status.setText(getString(R.string.status_on, s.getInt("allowed"), s.getLong("blocked")));
+            status.setText(getString(R.string.status_on, s.getInt("allowed")));
             boost.setText(R.string.boost_off);
             toggle.setText(R.string.toggle_off);
         } else {
