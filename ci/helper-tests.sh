@@ -10,7 +10,7 @@ list() { adb shell settings get secure enabled_accessibility_services | tr -d '\
 running() { adb shell dumpsys activity services $APP | grep -A12 "BoostAccessibility" | grep -q "ConnectionRecord\|app=ProcessRecord"; }
 until_() { for _ in $(seq 20); do eval "$1" && return 0; sleep 0.5; done; return 1; }
 open_app() { adb shell am start -W -n $APP/.MainActivity >/dev/null; }
-seen() { adb shell uiautomator dump /sdcard/h.xml >/dev/null 2>&1; adb shell cat /sdcard/h.xml | grep -q "$1"; }
+seen() { adb shell uiautomator dump /sdcard/h.xml >/dev/null 2>&1; adb shell cat /sdcard/h.xml | grep -qi "$1"; }
 
 adb uninstall $APP.test >/dev/null 2>&1; adb uninstall $APP >/dev/null 2>&1
 adb install -r app/build/outputs/apk/release/app-release.apk >/dev/null
@@ -39,7 +39,7 @@ ok "the box says so" "seen 'Your phone turned auto-close off'"
 adb exec-out screencap -p > lost.png
 xy=$(adb shell cat /sdcard/h.xml | tr '>' '\n' | grep 'Your phone turned' | grep -oE '\[[0-9]+,[0-9]+\]' | tr -d '[]' | tr ',\n' '  ' | awk '{print ($1+$3)/2, ($2+$4)/2}')
 adb shell input tap $xy; sleep 2
-ok "it knows it was force-stopped" "seen 'force-stopped'"
+ok "tapping it offers both ways back" "seen 'Turn on' && seen 'Fix for good'"
 adb exec-out screencap -p > dialog.png
 xy=$(adb shell cat /sdcard/h.xml | tr '>' '\n' | grep -i 'text="Fix for good"' | grep -oE '\[[0-9]+,[0-9]+\]' | tr -d '[]' | tr ',\n' '  ' | awk '{print ($1+$3)/2, ($2+$4)/2}')
 adb shell input tap $xy; sleep 2; adb exec-out screencap -p > fix.png

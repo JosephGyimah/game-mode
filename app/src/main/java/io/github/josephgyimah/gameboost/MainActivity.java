@@ -2,9 +2,7 @@ package io.github.josephgyimah.gameboost;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.app.AlertDialog;
-import android.app.ApplicationExitInfo;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -20,7 +18,6 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
-import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -294,7 +291,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     private void turnBackOn() {
         new AlertDialog.Builder(this)
                 .setTitle(R.string.lost_title)
-                .setMessage(getString(R.string.lost_message) + lastStop())
+                .setMessage(R.string.lost_message)
                 .setPositiveButton(R.string.lost_turn_on, (d, w) -> {
                     openedSettings = true;
                     startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
@@ -312,20 +309,6 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
                 .setPositiveButton(R.string.fix_copy, (d, w) -> getSystemService(ClipboardManager.class)
                         .setPrimaryClip(ClipData.newPlainText("adb", command)))
                 .show();
-    }
-
-    /** When and why Android last ended the background part, from Android's own record. */
-    private String lastStop() {
-        if (Build.VERSION.SDK_INT < 30) return "";
-        for (ApplicationExitInfo i : getSystemService(ActivityManager.class)
-                .getHistoricalProcessExitReasons(null, 0, 0)) {
-            if (!getPackageName().equals(i.getProcessName())) continue;
-            String why = i.getReason() == ApplicationExitInfo.REASON_USER_REQUESTED
-                    ? getString(R.string.stop_forced) : getString(R.string.stop_other, i.getReason());
-            return "\n\n" + getString(R.string.lost_last, DateUtils.formatDateTime(this, i.getTimestamp(),
-                    DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_ABBREV_ALL), why);
-        }
-        return "";
     }
 
     // ------------------------------------------------------------------ actions

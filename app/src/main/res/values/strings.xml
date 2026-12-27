@@ -27,9 +27,6 @@
     <string name="closer_lost">Your phone turned auto-close off. Tap here to fix it.</string>
     <string name="lost_title">Auto-close was turned off</string>
     <string name="lost_message">When a phone cleaner force-stops Game Boost, Android switches auto-close off too.\n\n\"Turn on\" switches it on by hand. \"Fix for good\" is done once, with a computer.</string>
-    <string name="lost_last">Last stop: %1$s, %2$s</string>
-    <string name="stop_forced">force-stopped</string>
-    <string name="stop_other">reason %1$d</string>
     <string name="lost_turn_on">Turn on</string>
     <string name="lost_fix">Fix for good</string>
     <string name="fix_message">1. On the phone, open Developer options and turn on USB debugging.\n\n2. Connect it to a computer that has adb and run:\n\n%1$s\n\nFrom then on, Game Boost turns auto-close back on by itself when you open it.</string>
