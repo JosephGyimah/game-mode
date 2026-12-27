@@ -19,7 +19,15 @@ Tap the grey box in the app, then:
 1. **Accessibility** → Game Boost auto-close → on.
 2. If that switch is greyed out: **App info** → ⋮ → **Allow restricted settings**, then step 1 again.
 
-If your phone turns the helper off later, allow Game Boost to run in the background in its battery settings.
+## If your phone keeps turning auto-close off
+
+Phone cleaners and "Clear all" can force-stop Game Boost, and Android then switches its accessibility helper off. No app can prevent that without root, but Game Boost can switch it back on by itself. Allow it once, from a computer with [adb](https://developer.android.com/tools/adb) and USB debugging on:
+
+```
+adb shell pm grant io.github.josephgyimah.gameboost android.permission.WRITE_SECURE_SETTINGS
+```
+
+It then comes back whenever you open the app or press Boost. Your other accessibility services aren't touched. This lasts until you uninstall the app; to undo it, run the same command with `revoke` instead of `grant`.
 
 ## The list
 
@@ -41,4 +49,4 @@ Apps you changed are shown first, then the ones ticked by default. The button be
 
 ## Build and tests
 
-Every push to `main` builds the APK onto the `latest` release and runs unit tests, lint and 21 tests on an Android 15 emulator, including tapping through the real screen. A second emulator measures speed and memory (`ci/bench.sh`).
+Every push to `main` builds the APK onto the `latest` release and runs unit tests, lint and 22 tests on Android 15 and 16 emulators, including tapping through the real screen. A second emulator measures speed and memory (`ci/bench.sh`).

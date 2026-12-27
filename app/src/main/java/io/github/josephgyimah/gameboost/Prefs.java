@@ -41,6 +41,11 @@ final class Prefs {
 
     void setShowSystem(boolean on) { sp.edit().putBoolean("showSystem", on).apply(); }
 
+    /** Has the auto-close helper ever been on? Then finding it off means the phone did that. */
+    boolean helperSeen() { return sp.getBoolean("helperSeen", false); }
+
+    void setHelperSeen() { if (!helperSeen()) sp.edit().putBoolean("helperSeen", true).apply(); }
+
     boolean seeded() { return sp.getBoolean("seeded", false); }
 
     void setSeeded() { sp.edit().putBoolean("seeded", true).apply(); }

@@ -75,6 +75,7 @@ public class BoostAccessibility extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         instance = this;
+        new Prefs(this).setHelperSeen();
         listen(IDLE);
     }
 
