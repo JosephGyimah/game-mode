@@ -36,7 +36,11 @@ public class BoostProvider extends ContentProvider {
             case "status":
                 out.putBoolean("running", BoostVpnService.running);
                 out.putInt("allowed", BoostVpnService.allowedCount);
-                out.putBoolean("autoClose", BoostAccessibility.instance != null);
+                out.putBoolean("autoClose", Helper.on() || Helper.restoring());
+                out.putBoolean("helperSeen", p.helperSeen());
+                break;
+            case "restore":
+                Helper.restore(c);
                 break;
             case "prefs":
                 out.putBoolean("seeded", p.seeded());
@@ -84,6 +88,10 @@ public class BoostProvider extends ContentProvider {
 
     /** Closes background apps, then opens the game if there is one. */
     static void closeThenPlay(Context c, String game) {
+        Helper.whenReady(c, () -> closeNow(c, game));
+    }
+
+    private static void closeNow(Context c, String game) {
         BoostAccessibility a = BoostAccessibility.instance;
         if (game != null && a != null && new Prefs(c).autoOff()) a.watch(game);
         Closer.close(c, game, (closed, how) -> {

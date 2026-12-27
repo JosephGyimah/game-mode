@@ -19,6 +19,9 @@ final class Remote {
         }
     }
 
+    /** Switches the auto-close helper back on, if the phone switched it off and we're allowed to. */
+    static void restore(Context c) { call(c, "restore", null, null); }
+
     static Bundle status(Context c) { return call(c, "status", null, null); }
 
     static Bundle prefs(Context c) { return call(c, "prefs", null, null); }

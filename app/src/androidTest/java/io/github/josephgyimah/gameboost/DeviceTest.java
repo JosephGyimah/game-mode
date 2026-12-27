@@ -416,6 +416,26 @@ public class DeviceTest {
         assertTrue("search shows other apps too", node("Dummy app 4") == null);
     }
 
+    /** What the phone does when it switches the helper off, minus the force stop (see ci/helper-tests.sh for that). */
+    @Test
+    public void boostSwitchesTheHelperBackOnAndClosesApps() {
+        enableAccessibility();
+        sh("pm grant " + ctx.getPackageName() + " android.permission.WRITE_SECURE_SETTINGS");
+        for (String p : dummies()) start(p);
+        openScreen();
+        sh("settings put secure enabled_accessibility_services " + DUMMY + ".d8/" + DUMMY + ".Reader");
+        assertTrue("helper didn't go off", waitFor(() -> BoostAccessibility.instance == null, 10000));
+        tap("BOOST");
+        assertTrue("helper didn't come back", waitFor(() -> BoostAccessibility.instance != null, 10000));
+        assertTrue("the other service was switched off",
+                sh("settings get secure enabled_accessibility_services").contains(DUMMY + ".d8/"));
+        for (int i = 2; i <= 7; i++) {
+            String p = DUMMY + ".d" + i;
+            assertTrue(p + " wasn't closed", waitFor(() -> isStopped(p), 40000));
+        }
+        assertFalse("Game Boost offered itself for closing", Closer.candidates(ctx, null).contains(ctx.getPackageName()));
+    }
+
     @Test
     public void keepTickAndSwitchedOffAppsAreLeftAlone() {
         enableAccessibility();

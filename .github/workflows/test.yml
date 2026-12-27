@@ -6,13 +6,17 @@ on:
   workflow_dispatch:
 
 jobs:
-  # "tests" checks every feature; "numbers" measures speed and memory. They run side by side.
+  # "tests" checks every feature; "helper" checks that auto-close comes back after a force stop; "numbers" measures speed and memory. They run side by side.
   emulator:
-    name: ${{ matrix.part }}
+    name: ${{ matrix.part }} (API ${{ matrix.api }})
     strategy:
       fail-fast: false
       matrix:
-        part: [tests, numbers]
+        include:
+          - { part: tests, api: 36 }
+          - { part: tests, api: 35 }
+          - { part: helper, api: 36 }
+          - { part: numbers, api: 36 }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -41,21 +45,21 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Emulator tests (Android 15)
+      - name: Emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: if [ ${{ matrix.part }} = tests ]; then bash ci/emulator-tests.sh; else bash ci/measure-memory.sh; bash ci/bench.sh; fi
+          script: bash ci/run.sh ${{ matrix.part }}
 
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.part }}
+          name: ${{ matrix.part }}-${{ matrix.api }}
           path: |
             app/build/reports/
             app/build/test-results/

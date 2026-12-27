@@ -2,8 +2,12 @@ package io.github.josephgyimah.gameboost;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.app.ApplicationExitInfo;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -16,6 +20,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -57,6 +62,8 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     private TextView status, closer;
     private Button boost, toggle, closeApps;
     private boolean connected, running, autoClose;
+    /** Auto-close was on before, so the phone switched it off. */
+    private boolean turnedOff;
 
     /** What to do once the VPN permission comes back. */
     private boolean waitingForVpn;
@@ -148,7 +155,9 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         if (!waitingForVpn && !openedSettings && !isChangingConfigurations()) {
             // The screen has its own process: end it so it uses no memory while you play.
             // The background part (blocking, auto-close) keeps running.
-            finish();
+            // It also leaves no card in Recents: "Clear all" there can force-stop an app that has
+            // one, and that switches auto-close off.
+            finishAndRemoveTask();
             UI.postDelayed(KILL, 500);
         }
     }
@@ -168,6 +177,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
 
     /** Fills the screen in: status and settings first, then the app list. */
     private void firstLoad() {
+        Remote.restore(this);
         Bundle s = Remote.status(this);
         Bundle prefs = Remote.prefs(this);
         boolean system = prefs.getBoolean("showSystem", false);
@@ -255,11 +265,17 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
             boost.setText(R.string.boost);
             toggle.setText(R.string.toggle_on);
         }
+        turnedOff = !autoClose && s.getBoolean("helperSeen");
+        closer.setText(turnedOff ? R.string.closer_lost : R.string.closer_none);
         closer.setVisibility(autoClose ? View.GONE : View.VISIBLE);
     }
 
     /** Two steps to turn on auto-close; Android 13+ blocks step 1 for apps installed from a file until step 2. */
     private void setUpCloser() {
+        if (turnedOff) {
+            turnBackOn();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle(R.string.setup_title)
                 .setMessage(R.string.setup_message)
@@ -273,6 +289,43 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
                             Uri.fromParts("package", getPackageName(), null)));
                 })
                 .show();
+    }
+
+    private void turnBackOn() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.lost_title)
+                .setMessage(getString(R.string.lost_message) + lastStop())
+                .setPositiveButton(R.string.lost_turn_on, (d, w) -> {
+                    openedSettings = true;
+                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                })
+                .setNeutralButton(R.string.lost_fix, (d, w) -> fixForGood())
+                .show();
+    }
+
+    /** One command from a computer lets Game Boost switch auto-close back on by itself (see Helper). */
+    private void fixForGood() {
+        String command = "adb shell pm grant " + getPackageName() + " " + Manifest.permission.WRITE_SECURE_SETTINGS;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.lost_fix)
+                .setMessage(getString(R.string.fix_message, command))
+                .setPositiveButton(R.string.fix_copy, (d, w) -> getSystemService(ClipboardManager.class)
+                        .setPrimaryClip(ClipData.newPlainText("adb", command)))
+                .show();
+    }
+
+    /** When and why Android last ended the background part, from Android's own record. */
+    private String lastStop() {
+        if (Build.VERSION.SDK_INT < 30) return "";
+        for (ApplicationExitInfo i : getSystemService(ActivityManager.class)
+                .getHistoricalProcessExitReasons(null, 0, 0)) {
+            if (!getPackageName().equals(i.getProcessName())) continue;
+            String why = i.getReason() == ApplicationExitInfo.REASON_USER_REQUESTED
+                    ? getString(R.string.stop_forced) : getString(R.string.stop_other, i.getReason());
+            return "\n\n" + getString(R.string.lost_last, DateUtils.formatDateTime(this, i.getTimestamp(),
+                    DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_ABBREV_ALL), why);
+        }
+        return "";
     }
 
     // ------------------------------------------------------------------ actions
@@ -327,6 +380,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
 
     /** Closes background apps (in the background process), then opens the game if there is one. */
     private void closeApps(String game) {
+        Remote.restore(this);
         show(Remote.status(this));
         if (!autoClose && game == null) {
             Toast.makeText(this, R.string.closer_none_short, Toast.LENGTH_LONG).show();
