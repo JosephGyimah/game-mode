@@ -22,7 +22,7 @@ ok "helper starts" "until_ running"
 
 echo "HELPER --- leaving the screen"
 open_app; sleep 4; adb shell input keyevent KEYCODE_HOME; sleep 3
-ok "no card in Recents to clear" "! adb shell dumpsys activity recents | grep -q 'Recent #.*$APP}\|Recent #.*$APP '"
+ok "no card in Recents to clear" "! adb shell dumpsys activity recents | grep 'Recent #' | grep -v dummy | grep -q $APP"
 ok "helper still on after leaving" "running && list | grep -q $OURS"
 
 echo "HELPER --- killed for memory, not force-stopped"
@@ -55,7 +55,7 @@ for n in 1 2 3; do
   ok "round $n: the other service is still on" "list | grep -q $OTHER"
   adb shell input keyevent KEYCODE_HOME; sleep 2
 done
-adb shell am force-stop $APP; adb shell cmd package compile -m verify $APP >/dev/null 2>&1
+adb shell am force-stop $APP
 adb install -r app/build/outputs/apk/release/app-release.apk >/dev/null
 adb shell am force-stop $APP; open_app
 ok "permission survives an update" "until_ 'list | grep -q $OURS && running'"

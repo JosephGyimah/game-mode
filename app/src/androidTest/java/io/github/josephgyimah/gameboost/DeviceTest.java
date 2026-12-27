@@ -422,6 +422,7 @@ public class DeviceTest {
         enableAccessibility();
         sh("pm grant " + ctx.getPackageName() + " android.permission.WRITE_SECURE_SETTINGS");
         for (String p : dummies()) start(p);
+        new Prefs(ctx).setKeep(DUMMY + ".d8", true);
         openScreen();
         sh("settings put secure enabled_accessibility_services " + DUMMY + ".d8/" + DUMMY + ".Reader");
         assertTrue("helper didn't go off", waitFor(() -> BoostAccessibility.instance == null, 10000));
