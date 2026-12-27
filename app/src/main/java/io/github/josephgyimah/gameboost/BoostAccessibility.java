@@ -52,7 +52,7 @@ public class BoostAccessibility extends AccessibilityService {
 
     // Closing apps
     private List<String> queue;
-    private List<String> retry;      // told to stop, but Android still shows them as running
+    private List<String> retry;      // didn't stop the first time
     private boolean retried;
     private int index;
     private int closed;
@@ -130,6 +130,8 @@ public class BoostAccessibility extends AccessibilityService {
 
     private final Runnable stepTimeout = () -> {
         if (BuildConfig.DEBUG) debugDump(settingsRoot());
+        // Its page never got ready (Settings can be slow the first time): try it once more at the end.
+        if (current != null && !isStopped(current)) retry.add(current);
         next();
     };
 
