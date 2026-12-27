@@ -42,16 +42,20 @@ final class Helper {
         Context c = context.getApplicationContext();
         if (on() || restoring() || !canRestore(c)) return;
         restoringUntil = SystemClock.uptimeMillis() + WAIT_MS;
+        // Already listed means Android is probably just starting it.
+        if (!ServiceList.has(read(c), name(c))) write(c, ServiceList.with(read(c), name(c)));
+        MAIN.postDelayed(() -> checkStarted(c), 1500);
+    }
+
+    /** Normally it's on by now. If not, Android missed the change or it's stuck: off and on once more. */
+    private static void checkStarted(Context c) {
+        if (on()) return;
         if (!ServiceList.has(read(c), name(c))) {
             write(c, ServiceList.with(read(c), name(c)));
             return;
         }
-        // It's switched on, so Android is probably just starting it. If not, it's stuck: off and on.
-        MAIN.postDelayed(() -> {
-            if (on()) return;
-            write(c, ServiceList.without(read(c), name(c)));
-            MAIN.postDelayed(() -> write(c, ServiceList.with(read(c), name(c))), 300);
-        }, 1500);
+        write(c, ServiceList.without(read(c), name(c)));
+        MAIN.postDelayed(() -> write(c, ServiceList.with(read(c), name(c))), 300);
     }
 
     /** Runs next once the helper is on, or right away if it can't be switched on. Main thread. */

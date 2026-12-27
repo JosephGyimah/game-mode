@@ -5,7 +5,7 @@ APP=io.github.josephgyimah.gameboost
 OURS=$APP/$APP.BoostAccessibility
 OTHER=$APP.dummy.d8/$APP.dummy.Reader
 fail=0
-ok() { if eval "$2"; then echo "HELPER ok: $1"; else echo "HELPER FAILED: $1"; fail=1; fi; }
+ok() { if eval "$2"; then echo "HELPER ok: $1"; else echo "HELPER FAILED: $1 (list: $(list))"; fail=1; fi; }
 list() { adb shell settings get secure enabled_accessibility_services | tr -d '\r'; }
 running() { adb shell dumpsys activity services $APP | grep -A12 "BoostAccessibility" | grep -q "ConnectionRecord\|app=ProcessRecord"; }
 until_() { for _ in $(seq 20); do eval "$1" && return 0; sleep 0.5; done; return 1; }
@@ -16,12 +16,15 @@ adb uninstall $APP.test >/dev/null 2>&1; adb uninstall $APP >/dev/null 2>&1
 adb install -r app/build/outputs/apk/release/app-release.apk >/dev/null
 for f in dummy/build/outputs/apk/*/debug/*.apk; do adb install -r "$f" >/dev/null; done
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
+sleep 10      # Android rewrites the list by itself for a moment after apps are installed
 adb shell settings put secure enabled_accessibility_services $OTHER:$OURS
 adb shell settings put secure accessibility_enabled 1
 ok "helper starts" "until_ running"
+sleep 3
+ok "both services are on" "list | grep -q $OURS && list | grep -q $OTHER"
 
 echo "HELPER --- leaving the screen"
-open_app; sleep 4; adb shell input keyevent KEYCODE_HOME; sleep 3
+for n in 1 2 3 4 5; do open_app; sleep 2; adb shell input keyevent KEYCODE_HOME; sleep 2; done
 ok "no card in Recents to clear" "! adb shell dumpsys activity recents | grep 'Recent #' | grep -v dummy | grep -q $APP"
 ok "helper still on after leaving" "running && list | grep -q $OURS"
 
