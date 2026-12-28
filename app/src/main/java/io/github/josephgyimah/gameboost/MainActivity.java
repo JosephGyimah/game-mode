@@ -42,7 +42,7 @@ import java.util.concurrent.Executors;
  * It talks to that part through Remote / BoostProvider.
  */
 public class MainActivity extends Activity implements AppAdapter.Listener {
-    private static final int REQ_VPN = 1, REQ_CLEAN = 2;
+    private static final int REQ_VPN = 1;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static final Handler UI = new Handler(Looper.getMainLooper());
@@ -61,8 +61,6 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     private TextView lastClean;
     /** Cache cleaner: "all", "skip" or "only" (see Cleaner). */
     private String cacheMode = Cleaner.ALL;
-    /** Android's clear-all-caches screen is open, or we sent you to allow it. */
-    private boolean waitingForClean, pendingSystemClean;
     private boolean connected, running, autoClose;
     /** Auto-close was on before, so the phone switched it off. */
     private boolean turnedOff;
@@ -155,11 +153,6 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
             Bundle p = Remote.prefs(this);
             runOnUiThread(() -> showCache(p));
         });
-        if (pendingSystemClean) {          // back from allowing "All files access"
-            pendingSystemClean = false;
-            Intent screen = Cleaner.systemScreen(this);
-            if (screen != null && Cleaner.screenAllowed()) startSystemClean(screen);
-        }
     }
 
     @Override
@@ -172,7 +165,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     protected void onStop() {
         super.onStop();
         adapter.trim(); // drop icons while the screen isn't visible
-        if (!waitingForVpn && !waitingForClean && !openedSettings && !isChangingConfigurations()) {
+        if (!waitingForVpn && !openedSettings && !isChangingConfigurations()) {
             // The screen has its own process: end it so it uses no memory while you play.
             // The background part (blocking, auto-close) keeps running.
             // It also leaves no card in Recents: "Clear all" there can force-stop an app that has
@@ -276,8 +269,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
                 : Cleaner.ONLY.equals(cacheMode) ? R.string.cache_only : R.string.cache_all);
         int cleaned = prefs.getInt("lastCleaned"), total = prefs.getInt("lastCleanTotal");
         String failed = prefs.getString("lastCleanFailed", "");
-        if (cleaned < 0) lastClean.setText(R.string.last_clean_all);
-        else if (total == 0) lastClean.setText("");
+        if (total == 0) lastClean.setText("");
         else if (failed.isEmpty()) lastClean.setText(getString(R.string.last_clean_ok, total));
         else lastClean.setText(getString(R.string.last_clean_failed, cleaned, total, failed));
         lastClean.setVisibility(lastClean.length() == 0 ? View.GONE : View.VISIBLE);
@@ -309,40 +301,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
             Toast.makeText(this, R.string.tick_first, Toast.LENGTH_LONG).show();
             return;
         }
-        Intent screen = Cleaner.ALL.equals(cacheMode) ? Cleaner.systemScreen(this) : null;
-        if (screen == null) {
-            cleanEachApp();
-        } else if (Cleaner.screenAllowed()) {
-            startSystemClean(screen);
-        } else {
-            new AlertDialog.Builder(this)
-                    .setTitle(R.string.clean_title)
-                    .setMessage(R.string.clean_message)
-                    .setPositiveButton(R.string.clean_allow, (d, w) -> {
-                        openedSettings = true;
-                        pendingSystemClean = true;
-                        try {
-                            startActivity(new Intent("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION",
-                                    Uri.fromParts("package", getPackageName(), null)));
-                        } catch (ActivityNotFoundException e) {
-                            pendingSystemClean = false;
-                            cleanEachApp();
-                        }
-                    })
-                    .setNeutralButton(R.string.clean_tap, (d, w) -> cleanEachApp())
-                    .show();
-        }
-    }
-
-    /** Android's own screen clears every app's cache (it needs "All files access"). */
-    private void startSystemClean(Intent screen) {
-        waitingForClean = true;
-        try {
-            startActivityForResult(screen, REQ_CLEAN);
-        } catch (RuntimeException e) {
-            waitingForClean = false;
-            cleanEachApp();
-        }
+        cleanEachApp();
     }
 
     /** The helper opens each app's storage page and taps Clear cache. */
@@ -460,15 +419,6 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_CLEAN) {
-            waitingForClean = false;
-            if (BuildConfig.DEBUG) android.util.Log.d("GameBoost", "clear-all screen answered " + resultCode);
-            if (resultCode == RESULT_OK) Remote.cleanedAll(this);
-            Toast.makeText(this, resultCode == RESULT_OK ? R.string.cleaned_all : R.string.clean_cancelled,
-                    Toast.LENGTH_LONG).show();
-            showCache(Remote.prefs(this));
-            return;
-        }
         if (requestCode != REQ_VPN || !waitingForVpn) return;
         waitingForVpn = false;
         if (resultCode == RESULT_OK) {

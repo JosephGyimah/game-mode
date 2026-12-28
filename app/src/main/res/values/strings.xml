@@ -51,16 +51,9 @@
     <string name="skip">Skip</string>
     <string name="clear">Clear</string>
     <string name="cleaned_n">Cleared the cache of %1$d app(s)</string>
-    <string name="cleaned_all">Android cleared every app\'s cache</string>
-    <string name="clean_cancelled">The cache wasn\'t cleared</string>
     <string name="tick_first">Tick \"Clear\" on the apps to clear first</string>
-    <string name="last_clean_all">Last clear: every app, by Android.</string>
     <string name="last_clean_ok">Last clear: %1$d app(s) cleared.</string>
     <string name="helper_for_cache">Turn on auto-close first: it also clears the cache</string>
     <string name="last_clean_failed">Last clear: %1$d of %2$d apps cleared. Couldn\'t clear: %3$s</string>
-    <string name="clean_title">Clear every app\'s cache</string>
-    <string name="clean_message">Android can clear every app\'s cache in one go, hidden ones too, once you allow Game Boost \"All files access\". It uses that only to open this.\n\nOr Game Boost can tap Clear cache in each app for you, which is slower.</string>
-    <string name="clean_allow">Allow access</string>
-    <string name="clean_tap">Tap each app</string>
     <string name="need_vpn">Game Boost needs the VPN permission to block internet</string>
 </resources>

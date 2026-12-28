@@ -1,12 +1,8 @@
 package io.github.josephgyimah.gameboost;
 
 import android.content.Context;
-import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.os.Build;
-import android.os.Environment;
-import android.os.storage.StorageManager;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -14,11 +10,10 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Clears other apps' cache with no root. Android doesn't let an app do this directly, so:
- * 1. All apps: Android's own "clear all app cache" screen (Android 11+, once you allow
- *    Game Boost "All files access"). It covers every app, hidden ones too, but can't skip any.
- * 2. Tap each app: the helper opens each app's storage page and taps Clear cache. Used for
- *    "All except ticked", "Only ticked", and for All when you'd rather not give that access.
+ * Clears other apps' cache with no root. Android doesn't let an app do this directly, so the
+ * helper opens each app's storage page and taps Clear cache, and reports the ones it couldn't.
+ * (Android 11+ also has a "clear all app cache" screen, but tested on Android 15 and 16 it
+ * said yes and left a normal app's cache in place, so it isn't used.)
  */
 final class Cleaner {
     static final String ALL = "all", SKIP = "skip", ONLY = "only";
@@ -28,18 +23,6 @@ final class Cleaner {
 
     static String mode(String m) {
         return SKIP.equals(m) || ONLY.equals(m) ? m : ALL;
-    }
-
-    /** Android's own clear-all-caches screen, or null if this phone has none. */
-    static Intent systemScreen(Context c) {
-        if (Build.VERSION.SDK_INT < 30) return null;
-        Intent i = new Intent(StorageManager.ACTION_CLEAR_APP_CACHE);
-        return i.resolveActivity(c.getPackageManager()) != null ? i : null;
-    }
-
-    /** You allowed "All files access", which Android's clear-all screen needs. */
-    static boolean screenAllowed() {
-        return Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager();
     }
 
     /**

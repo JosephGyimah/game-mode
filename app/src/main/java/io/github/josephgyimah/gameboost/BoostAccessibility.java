@@ -542,7 +542,7 @@ public class BoostAccessibility extends AccessibilityService {
         names = null;
         listen(game != null ? WATCHING : IDLE);
         hideOverlay();
-        performGlobalAction(GLOBAL_ACTION_BACK); // leave the last storage page
+        // No Back here: Game Boost's screen opens on top with the result, and a Back could close it.
         Cleaned d = onCleaned;
         onCleaned = null;
         if (d != null) d.done(cleaned, failed);

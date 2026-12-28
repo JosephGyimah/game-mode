@@ -94,9 +94,6 @@ public class BoostProvider extends ContentProvider {
             case "clean":
                 main.post(() -> Helper.whenReady(c, () -> cleanNow(c)));
                 break;
-            case "cleanedAll":      // Android's own screen cleared every app
-                p.setLastClean(-1, -1, "");
-                break;
             default:
                 break;
         }

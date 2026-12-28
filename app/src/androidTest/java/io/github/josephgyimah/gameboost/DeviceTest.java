@@ -553,34 +553,11 @@ public class DeviceTest {
         assertEquals(Collections.singletonList(DUMMY + ".d8"), Cleaner.targets(ctx));
     }
 
-    /** Android's own screen clears every app at once, after "All files access" is allowed. */
     @Test
-    public void allAppsUsesAndroidsOwnScreen() {
-        assumeTrue("no clear-all screen on this Android", Cleaner.systemScreen(ctx) != null);
-        sh("appops set --uid " + ctx.getPackageName() + " MANAGE_EXTERNAL_STORAGE allow");
-        String app = DUMMY + ".d8";
-        start(app);
-        assertTrue(hasCache(app));
-        openScreen();
-        tap("Clear cache");
-        long t0 = SystemClock.uptimeMillis();
-        // Android asks you to confirm: tap its main button, like you would.
-        assertTrue("Android's screen never asked", waitFor(() -> {
-            android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
-            if (root == null || ctx.getPackageName().contentEquals(root.getPackageName())) return false;
-            List<android.view.accessibility.AccessibilityNodeInfo> b = root.findAccessibilityNodeInfosByViewId("android:id/button1");
-            if (b.isEmpty()) return false;
-            Log.i(TAG, "clear-all screen: " + root.getPackageName() + " button " + b.get(0).getText());
-            return b.get(0).performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
-        }, 15000));
-        boolean shown = waitFor(() -> node("Last clear: every app, by Android.") != null, 30000);
-        boolean cleared = waitFor(() -> !hasCache(app), 30000);
-        Log.i(TAG, "clear-all screen: result shown " + shown + ", other app's cache gone " + cleared + " after "
-                + (SystemClock.uptimeMillis() - t0) + " ms; cache now: " + sh("run-as " + app + " ls -l cache"));
-        assertTrue("the result isn't shown", shown);
-        assertTrue("other app's cache wasn't cleared", cleared);
-        assertTrue("data was touched", hasData(app));
-        sh("appops set --uid " + ctx.getPackageName() + " MANAGE_EXTERNAL_STORAGE default");
+    public void allAppsModeClearsEveryAppButItself() {
+        List<String> t = Cleaner.targets(ctx);   // "All apps" is the default
+        for (String p : dummies()) assertTrue(p + " left out", t.contains(p));
+        assertFalse("clears itself", t.contains(ctx.getPackageName()));
     }
 
     private boolean hasCache(String pkg) {

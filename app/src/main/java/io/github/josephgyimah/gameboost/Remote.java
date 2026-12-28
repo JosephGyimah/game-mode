@@ -56,9 +56,6 @@ final class Remote {
     /** Clears caches the chosen way, with the helper. */
     static void clean(Context c) { call(c, "clean", null, null); }
 
-    /** Android's own screen cleared every app's cache. */
-    static void cleanedAll(Context c) { call(c, "cleanedAll", null, null); }
-
     /** game may be null: just close background apps. */
     static void close(Context c, String game) { call(c, "close", game, null); }
 }

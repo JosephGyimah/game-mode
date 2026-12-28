@@ -13,10 +13,6 @@
          its own auto-close helper back on after the phone switched it off. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
-    <!-- Optional, only if you allow it: Android's own "clear all app cache" screen needs it.
-         Game Boost reads and writes no files with it. -->
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
-        tools:ignore="ScopedStorage" />
     <!-- To list your apps in the picker. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />

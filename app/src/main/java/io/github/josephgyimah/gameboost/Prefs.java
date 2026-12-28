@@ -61,7 +61,7 @@ final class Prefs {
 
     void setCacheOnly(String pkg, boolean on) { put("cacheOnly", pkg, on); }
 
-    /** The last clean: cleaned, out of, and the names it couldn't clean (-1 = Android cleaned all apps). */
+    /** The last clean: cleaned, out of, and the names it couldn't clean . */
     int lastCleaned() { return sp.getInt("lastCleaned", 0); }
 
     int lastCleanTotal() { return sp.getInt("lastCleanTotal", 0); }
