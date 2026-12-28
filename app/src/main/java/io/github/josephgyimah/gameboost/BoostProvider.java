@@ -49,6 +49,12 @@ public class BoostProvider extends ContentProvider {
                 out.putStringArrayList("closeSystem", new ArrayList<>(p.closeSystem()));
                 out.putBoolean("autoOff", p.autoOff());
                 out.putBoolean("showSystem", p.showSystem());
+                out.putString("cacheMode", p.cacheMode());
+                out.putStringArrayList("cacheSkip", new ArrayList<>(p.cacheSkip()));
+                out.putStringArrayList("cacheOnly", new ArrayList<>(p.cacheOnly()));
+                out.putInt("lastCleaned", p.lastCleaned());
+                out.putInt("lastCleanTotal", p.lastCleanTotal());
+                out.putString("lastCleanFailed", p.lastCleanFailed());
                 break;
             case "tick": {
                 boolean on = extras != null && extras.getBoolean("on");
@@ -60,6 +66,10 @@ public class BoostProvider extends ContentProvider {
                     p.setKeep(arg, on);
                 } else if ("closeSystem".equals(list)) {
                     p.setCloseSystem(arg, on);
+                } else if ("cacheSkip".equals(list)) {
+                    p.setCacheSkip(arg, on);
+                } else if ("cacheOnly".equals(list)) {
+                    p.setCacheOnly(arg, on);
                 }
                 break;
             }
@@ -67,6 +77,7 @@ public class BoostProvider extends ContentProvider {
                 if (extras != null) {
                     if (extras.containsKey("autoOff")) p.setAutoOff(extras.getBoolean("autoOff"));
                     if (extras.containsKey("showSystem")) p.setShowSystem(extras.getBoolean("showSystem"));
+                    if (extras.containsKey("cacheMode")) p.setCacheMode(extras.getString("cacheMode"));
                 }
                 break;
             case "seed":
@@ -79,6 +90,12 @@ public class BoostProvider extends ContentProvider {
                 break;
             case "close":
                 main.post(() -> closeThenPlay(c, arg));
+                break;
+            case "clean":
+                main.post(() -> Helper.whenReady(c, () -> cleanNow(c)));
+                break;
+            case "cleanedAll":      // Android's own screen cleared every app
+                p.setLastClean(-1, -1, "");
                 break;
             default:
                 break;
@@ -99,6 +116,26 @@ public class BoostProvider extends ContentProvider {
                 Toast.makeText(c, c.getString(R.string.closed_n, closed), Toast.LENGTH_SHORT).show();
             }
             if (game != null) launch(c, game);
+        });
+    }
+
+    /** The helper taps Clear cache in each app; then the screen comes back with the result. */
+    static void cleanNow(Context c) {
+        BoostAccessibility a = BoostAccessibility.instance;
+        if (a == null) {
+            Toast.makeText(c, R.string.helper_for_cache, Toast.LENGTH_LONG).show();
+            return;
+        }
+        java.util.List<String> apps = Cleaner.targets(c);
+        a.clean(apps, (cleaned, failed) -> {
+            new Prefs(c).setLastClean(cleaned, cleaned + failed.size(), android.text.TextUtils.join(", ", failed));
+            BoostAccessibility s = BoostAccessibility.instance;
+            try {
+                (s != null ? s : c).startActivity(new Intent(c, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+            } catch (RuntimeException e) {
+                Toast.makeText(c, c.getString(R.string.cleaned_n, cleaned), Toast.LENGTH_LONG).show();
+            }
         });
     }
 

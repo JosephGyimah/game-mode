@@ -60,6 +60,15 @@
             android:layout_height="wrap_content"
             android:text="@string/keep"
             android:textColor="#FFFFFF" />
+
+        <!-- Cache cleaner: "Skip" or "Clear", only when it doesn't clear all apps. -->
+        <CheckBox
+            android:id="@+id/clean"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/skip"
+            android:textColor="#FFFFFF"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- Shown only for the card you tapped. -->

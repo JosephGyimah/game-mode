@@ -32,20 +32,31 @@ final class AppEntry {
     /** Your ticks. */
     static final class Choices {
         final Set<String> allowed, keep, closeSystem;
+        /** Cache cleaner ticks for the current mode: apps to skip, or the only ones to clean. */
+        final Set<String> cache;
+        /** "all", "skip" or "only" (see Cleaner). */
+        final String cacheMode;
         /** False only during the very first start, before the default ticks are set. */
         final boolean seeded;
 
         Choices(Set<String> allowed, Set<String> keep, Set<String> closeSystem, boolean seeded) {
+            this(allowed, keep, closeSystem, seeded, Cleaner.ALL, new HashSet<>());
+        }
+
+        Choices(Set<String> allowed, Set<String> keep, Set<String> closeSystem, boolean seeded,
+                String cacheMode, Set<String> cache) {
             this.allowed = allowed;
             this.keep = keep;
             this.closeSystem = closeSystem;
             this.seeded = seeded;
+            this.cacheMode = cacheMode;
+            this.cache = cache;
         }
     }
 
     /** Did you change this app? A tick Game Boost set by itself doesn't count, but removing it does. */
     boolean modified(Choices c) {
-        return c.allowed.contains(pkg) || c.keep.contains(pkg)
+        return c.allowed.contains(pkg) || c.keep.contains(pkg) || c.cache.contains(pkg)
                 || c.closeSystem.contains(pkg) != (closeByDefault && c.seeded);
     }
 
@@ -63,7 +74,8 @@ final class AppEntry {
             // and any other system app you changed.
             boolean hidden = !showSystem && system && !canLaunch;
             String label;
-            if (!hidden || choices.allowed.contains(ai.packageName) || choices.closeSystem.contains(ai.packageName)) {
+            if (!hidden || choices.allowed.contains(ai.packageName) || choices.closeSystem.contains(ai.packageName)
+                    || choices.cache.contains(ai.packageName)) {
                 label = labels.get(ai, pm);
             } else {
                 label = labels.known(ai);

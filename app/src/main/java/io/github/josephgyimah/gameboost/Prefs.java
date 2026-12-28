@@ -46,6 +46,33 @@ final class Prefs {
 
     void setHelperSeen() { if (!helperSeen()) sp.edit().putBoolean("helperSeen", true).apply(); }
 
+    /** Cache cleaner: "all", "skip" (all except the ticked ones) or "only" (only the ticked ones). */
+    String cacheMode() { return sp.getString("cacheMode", Cleaner.ALL); }
+
+    void setCacheMode(String mode) { sp.edit().putString("cacheMode", Cleaner.mode(mode)).apply(); }
+
+    /** Apps the cache cleaner skips. */
+    Set<String> cacheSkip() { return set("cacheSkip"); }
+
+    /** The only apps the cache cleaner cleans, in "only" mode. */
+    Set<String> cacheOnly() { return set("cacheOnly"); }
+
+    void setCacheSkip(String pkg, boolean on) { put("cacheSkip", pkg, on); }
+
+    void setCacheOnly(String pkg, boolean on) { put("cacheOnly", pkg, on); }
+
+    /** The last clean: cleaned, out of, and the names it couldn't clean (-1 = Android cleaned all apps). */
+    int lastCleaned() { return sp.getInt("lastCleaned", 0); }
+
+    int lastCleanTotal() { return sp.getInt("lastCleanTotal", 0); }
+
+    String lastCleanFailed() { return sp.getString("lastCleanFailed", ""); }
+
+    void setLastClean(int cleaned, int total, String failed) {
+        sp.edit().putInt("lastCleaned", cleaned).putInt("lastCleanTotal", total)
+                .putString("lastCleanFailed", failed).apply();
+    }
+
     boolean seeded() { return sp.getBoolean("seeded", false); }
 
     void setSeeded() { sp.edit().putBoolean("seeded", true).apply(); }

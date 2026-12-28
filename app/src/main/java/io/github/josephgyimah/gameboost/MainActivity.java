@@ -42,7 +42,7 @@ import java.util.concurrent.Executors;
  * It talks to that part through Remote / BoostProvider.
  */
 public class MainActivity extends Activity implements AppAdapter.Listener {
-    private static final int REQ_VPN = 1;
+    private static final int REQ_VPN = 1, REQ_CLEAN = 2;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static final Handler UI = new Handler(Looper.getMainLooper());
@@ -57,7 +57,12 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     private ImageButton filter;
     private boolean onlyModified;
     private TextView status, closer;
-    private Button boost, toggle, closeApps;
+    private Button boost, toggle, closeApps, cleanCache, cacheModeButton;
+    private TextView lastClean;
+    /** Cache cleaner: "all", "skip" or "only" (see Cleaner). */
+    private String cacheMode = Cleaner.ALL;
+    /** Android's clear-all-caches screen is open, or we sent you to allow it. */
+    private boolean waitingForClean, pendingSystemClean;
     private boolean connected, running, autoClose;
     /** Auto-close was on before, so the phone switched it off. */
     private boolean turnedOff;
@@ -107,6 +112,15 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
             handler.postDelayed(this::refresh, 500);
         });
         closeApps.setOnClickListener(v -> closeApps(null));
+        cleanCache = findViewById(R.id.cleanCache);
+        cacheModeButton = findViewById(R.id.cacheMode);
+        lastClean = findViewById(R.id.lastClean);
+        cleanCache.setOnClickListener(v -> cleanCache());
+        cacheModeButton.setOnClickListener(v -> chooseCacheMode());
+        lastClean.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setMessage(lastClean.getText())
+                .setPositiveButton(android.R.string.ok, null)
+                .show());
         closer.setOnClickListener(v -> setUpCloser());
         findViewById(R.id.help).setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle(R.string.help_title)
@@ -137,6 +151,15 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         super.onResume();
         openedSettings = false;
         tick.run();
+        io.execute(() -> {
+            Bundle p = Remote.prefs(this);
+            runOnUiThread(() -> showCache(p));
+        });
+        if (pendingSystemClean) {          // back from allowing "All files access"
+            pendingSystemClean = false;
+            Intent screen = Cleaner.systemScreen(this);
+            if (screen != null && Cleaner.screenAllowed()) startSystemClean(screen);
+        }
     }
 
     @Override
@@ -149,7 +172,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     protected void onStop() {
         super.onStop();
         adapter.trim(); // drop icons while the screen isn't visible
-        if (!waitingForVpn && !openedSettings && !isChangingConfigurations()) {
+        if (!waitingForVpn && !waitingForClean && !openedSettings && !isChangingConfigurations()) {
             // The screen has its own process: end it so it uses no memory while you play.
             // The background part (blocking, auto-close) keeps running.
             // It also leaves no card in Recents: "Clear all" there can force-stop an app that has
@@ -221,8 +244,11 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     }
 
     private static AppEntry.Choices choices(Bundle prefs) {
+        String mode = Cleaner.mode(prefs.getString("cacheMode"));
+        Set<String> cache = Cleaner.SKIP.equals(mode) ? set(prefs, "cacheSkip")
+                : Cleaner.ONLY.equals(mode) ? set(prefs, "cacheOnly") : new HashSet<>();
         return new AppEntry.Choices(set(prefs, "allowed"), set(prefs, "keep"), set(prefs, "closeSystem"),
-                prefs.getBoolean("seeded"));
+                prefs.getBoolean("seeded"), mode, cache);
     }
 
     /** The button beside the search: all apps, or only the ones you changed. */
@@ -240,6 +266,95 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
             return true;
         });
         m.show();
+    }
+
+    // ------------------------------------------------------------------ cache cleaner
+
+    private void showCache(Bundle prefs) {
+        cacheMode = Cleaner.mode(prefs.getString("cacheMode"));
+        cacheModeButton.setText(Cleaner.SKIP.equals(cacheMode) ? R.string.cache_skip
+                : Cleaner.ONLY.equals(cacheMode) ? R.string.cache_only : R.string.cache_all);
+        int cleaned = prefs.getInt("lastCleaned"), total = prefs.getInt("lastCleanTotal");
+        String failed = prefs.getString("lastCleanFailed", "");
+        if (cleaned < 0) lastClean.setText(R.string.last_clean_all);
+        else if (total == 0) lastClean.setText("");
+        else if (failed.isEmpty()) lastClean.setText(getString(R.string.last_clean_ok, total));
+        else lastClean.setText(getString(R.string.last_clean_failed, cleaned, total, failed));
+        lastClean.setVisibility(lastClean.length() == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    /** All apps, all except the ticked ones, or only the ticked ones. */
+    private void chooseCacheMode() {
+        PopupMenu m = new PopupMenu(this, cacheModeButton, Gravity.END);
+        String[] modes = {Cleaner.ALL, Cleaner.SKIP, Cleaner.ONLY};
+        m.getMenu().add(0, 0, 0, R.string.cache_all_item);
+        m.getMenu().add(0, 1, 1, R.string.cache_skip_item);
+        m.getMenu().add(0, 2, 2, R.string.cache_only_item);
+        m.getMenu().setGroupCheckable(0, true, true);
+        for (int i = 0; i < modes.length; i++) if (modes[i].equals(cacheMode)) m.getMenu().getItem(i).setChecked(true);
+        m.setOnMenuItemClickListener(i -> {
+            Remote.flag(this, "cacheMode", modes[i.getItemId()]);
+            Bundle p = Remote.prefs(this);
+            showCache(p);
+            adapter.setChoices(choices(p));     // shows or hides the Skip / Clear ticks
+            return true;
+        });
+        m.show();
+    }
+
+    private void cleanCache() {
+        Bundle p = Remote.prefs(this);
+        showCache(p);
+        if (Cleaner.ONLY.equals(cacheMode) && set(p, "cacheOnly").isEmpty()) {
+            Toast.makeText(this, R.string.tick_first, Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent screen = Cleaner.ALL.equals(cacheMode) ? Cleaner.systemScreen(this) : null;
+        if (screen == null) {
+            cleanEachApp();
+        } else if (Cleaner.screenAllowed()) {
+            startSystemClean(screen);
+        } else {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.clean_title)
+                    .setMessage(R.string.clean_message)
+                    .setPositiveButton(R.string.clean_allow, (d, w) -> {
+                        openedSettings = true;
+                        pendingSystemClean = true;
+                        try {
+                            startActivity(new Intent("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION",
+                                    Uri.fromParts("package", getPackageName(), null)));
+                        } catch (ActivityNotFoundException e) {
+                            pendingSystemClean = false;
+                            cleanEachApp();
+                        }
+                    })
+                    .setNeutralButton(R.string.clean_tap, (d, w) -> cleanEachApp())
+                    .show();
+        }
+    }
+
+    /** Android's own screen clears every app's cache (it needs "All files access"). */
+    private void startSystemClean(Intent screen) {
+        waitingForClean = true;
+        try {
+            startActivityForResult(screen, REQ_CLEAN);
+        } catch (RuntimeException e) {
+            waitingForClean = false;
+            cleanEachApp();
+        }
+    }
+
+    /** The helper opens each app's storage page and taps Clear cache. */
+    private void cleanEachApp() {
+        Remote.restore(this);
+        show(Remote.status(this));
+        if (!autoClose) {
+            Toast.makeText(this, R.string.helper_for_cache, Toast.LENGTH_LONG).show();
+            setUpCloser();
+            return;
+        }
+        Remote.clean(this);
     }
 
     // ------------------------------------------------------------------ status
@@ -345,6 +460,14 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_CLEAN) {
+            waitingForClean = false;
+            if (resultCode == RESULT_OK) Remote.cleanedAll(this);
+            Toast.makeText(this, resultCode == RESULT_OK ? R.string.cleaned_all : R.string.clean_cancelled,
+                    Toast.LENGTH_LONG).show();
+            showCache(Remote.prefs(this));
+            return;
+        }
         if (requestCode != REQ_VPN || !waitingForVpn) return;
         waitingForVpn = false;
         if (resultCode == RESULT_OK) {

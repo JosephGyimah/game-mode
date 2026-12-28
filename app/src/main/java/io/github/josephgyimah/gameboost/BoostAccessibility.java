@@ -27,10 +27,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Optional helper with two jobs:
+ * Optional helper with three jobs:
  * 1. It closes apps the way you would by hand: open App info, tap Force stop, tap OK,
  *    behind a "Closing apps" card. It only does this when you press a button in Game Boost.
- * 2. It notices when you leave your game and turns blocking off.
+ * 2. It clears apps' cache the same way: App info, Storage, Clear cache. It never taps
+ *    Clear storage / Clear data (see CacheWords).
+ * 3. It notices when you leave your game and turns blocking off.
  * The rest of the time it asks Android for no events at all, so it does nothing.
  */
 public class BoostAccessibility extends AccessibilityService {
@@ -96,6 +98,8 @@ public class BoostAccessibility extends AccessibilityService {
         hideOverlay();
         queue = null;
         current = null;
+        cQueue = null;
+        cApp = null;
         game = null;
         stepPosted = false;
         if (instance == this) instance = null;
@@ -107,8 +111,13 @@ public class BoostAccessibility extends AccessibilityService {
 
     // ------------------------------------------------------------------ closing
 
+    /** Busy closing apps or clearing caches. */
+    private boolean busy() {
+        return queue != null || cQueue != null;
+    }
+
     void sweep(List<String> packages, Closer.Done done) {
-        if (queue != null || packages.isEmpty()) {   // already closing apps, or nothing to close
+        if (busy() || packages.isEmpty()) {   // already closing apps, or nothing to close
             done.done(0, "auto-tap");
             return;
         }
@@ -126,6 +135,15 @@ public class BoostAccessibility extends AccessibilityService {
         listen(CLOSING);
         showOverlay();
         next();
+    }
+
+    private void openAppInfo(String pkg) {
+        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_CLEAR_TASK      // replaces the last page instead of piling up
+                        | Intent.FLAG_ACTIVITY_NO_ANIMATION
+                        | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        startActivity(i);
     }
 
     private final Runnable stepTimeout = () -> {
@@ -166,14 +184,8 @@ public class BoostAccessibility extends AccessibilityService {
             handler.post(this::next);
             return;
         }
-        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", current, null))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                        | Intent.FLAG_ACTIVITY_CLEAR_TASK      // replaces the last page instead of piling up
-                        | Intent.FLAG_ACTIVITY_NO_ANIMATION
-                        | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
         try {
-            startActivity(i);
+            openAppInfo(current);
         } catch (RuntimeException e) {
             handler.post(this::next);
             return;
@@ -365,9 +377,11 @@ public class BoostAccessibility extends AccessibilityService {
     }
 
     private void updateOverlay() {
-        if (overlayText != null && queue != null) {
-            overlayText.setText(getString(R.string.app_name) + "\n\n"
-                    + CloseLogic.progress(index, queue.size()));
+        if (overlayText == null) return;
+        if (queue != null) {
+            overlayText.setText(getString(R.string.app_name) + "\n\n" + CloseLogic.progress(index, queue.size()));
+        } else if (cQueue != null) {
+            overlayText.setText(getString(R.string.app_name) + "\n\n" + CacheWords.progress(cIndex, cQueue.size()));
         }
     }
 
@@ -392,6 +406,264 @@ public class BoostAccessibility extends AccessibilityService {
         return overlay != null;
     }
 
+    // ------------------------------------------------------------------ clearing caches
+
+    interface Cleaned {
+        /** failed: names of the apps whose cache couldn't be cleared. Runs on the main thread. */
+        void done(int cleaned, List<String> failed);
+    }
+
+    /** Tests only: pretend the phone calls its cache button this (to prove a wipe button is never tapped). */
+    static volatile String[] testCacheWords;
+
+    private static final int C_INFO = 0, C_STORAGE = 1, C_TAPPED = 2;
+
+    private List<String> cQueue;
+    private List<String> cRetry;
+    private List<String> cFailed;          // names, for the result line
+    private boolean cRetried;
+    private int cIndex, cCleaned;
+    private String cApp, cLabel;
+    private int cStage;
+    private long cPageAt, cTappedAt, cGreyAt;
+    private boolean cTappedAgain;
+    private boolean cStepPosted;
+    private String[] storageWords, cacheWords;
+    private String dangerWord;
+    private Cleaned onCleaned;
+
+    /** Opens each app's storage page and taps Clear cache, behind the same card as closing apps. */
+    void clean(List<String> packages, Cleaned done) {
+        if (busy() || packages.isEmpty()) {
+            done.done(0, new ArrayList<>());
+            return;
+        }
+        names = Labels.open(this);
+        storageWords = CacheWords.storageEntry(names.storage(this));
+        cacheWords = testCacheWords != null ? testCacheWords : CacheWords.cacheButton(names.clearCache(this));
+        dangerWord = CacheWords.usableDangerWord(names.clearData(this), CacheWords.cacheButton(names.clearCache(this)));
+        cQueue = new ArrayList<>(packages);
+        cRetry = new ArrayList<>();
+        cFailed = new ArrayList<>();
+        cRetried = false;
+        cIndex = 0;
+        cCleaned = 0;
+        cApp = null;
+        onCleaned = done;
+        lastLabel = null;
+        listen(CLOSING);
+        showOverlay();
+        nextClean();
+    }
+
+    /** Its page never got ready, or the cache didn't clear: once more at the end, then it's reported. */
+    private final Runnable cTimeout = () -> {
+        if (BuildConfig.DEBUG) debugDump(settingsRoot());
+        failCurrent(true);
+    };
+
+    private void failCurrent(boolean tryAgain) {
+        if (cApp != null) {
+            if (tryAgain && !cRetried) cRetry.add(cApp);
+            else cFailed.add(cLabel);
+        }
+        cApp = null;
+        nextClean();
+    }
+
+    private void cleanedCurrent() {
+        cCleaned++;
+        cApp = null;
+        nextClean();
+    }
+
+    private void nextClean() {
+        handler.removeCallbacks(cTimeout);
+        handler.removeCallbacks(cLookAgain);
+        if (cQueue == null) return;
+        if (cIndex >= cQueue.size()) {
+            if (cRetry.isEmpty() || cRetried) {
+                finishClean();
+                return;
+            }
+            cRetried = true;
+            cQueue = cRetry;
+            cRetry = new ArrayList<>();
+            cIndex = 0;
+        }
+        updateOverlay();
+        cApp = cQueue.get(cIndex++);
+        cLabel = labelOf(cApp);
+        cStage = C_INFO;
+        cGreyAt = 0;
+        cTappedAgain = false;
+        if (cLabel == null) {           // uninstalled meanwhile: nothing left to clear
+            cApp = null;
+            handler.post(this::nextClean);
+            return;
+        }
+        try {
+            openAppInfo(cApp);
+        } catch (RuntimeException e) {
+            failCurrent(false);
+            return;
+        }
+        cPageAt = SystemClock.uptimeMillis();
+        handler.postDelayed(cTimeout, cTimeoutMs());
+        handler.postDelayed(cLookAgain, LOOK_AGAIN_MS);
+    }
+
+    private long cTimeoutMs() {
+        return cIndex <= 1 ? FIRST_STEP_TIMEOUT_MS + 1000 : STEP_TIMEOUT_MS + 1000;
+    }
+
+    private void cStillLoading() {
+        if (SystemClock.uptimeMillis() - cPageAt < PAGE_MAX_MS) {
+            handler.removeCallbacks(cTimeout);
+            handler.postDelayed(cTimeout, cTimeoutMs());
+        }
+    }
+
+    private void finishClean() {
+        int cleaned = cCleaned;
+        List<String> failed = cFailed;
+        cQueue = null;
+        cRetry = null;
+        cFailed = null;
+        names = null;
+        listen(game != null ? WATCHING : IDLE);
+        hideOverlay();
+        performGlobalAction(GLOBAL_ACTION_BACK); // leave the last storage page
+        Cleaned d = onCleaned;
+        onCleaned = null;
+        if (d != null) d.done(cleaned, failed);
+    }
+
+    private void cleanSoon() {
+        if (cStepPosted) return;
+        cStepPosted = true;
+        handler.post(cleanOnEvent);
+    }
+
+    private final Runnable cleanOnEvent = () -> {
+        cStepPosted = false;
+        cleanStep(true);
+    };
+
+    private final Runnable cLookAgain = new Runnable() {
+        @Override
+        public void run() {
+            if (cApp == null) return;
+            handler.postDelayed(this, LOOK_AGAIN_MS);
+            if (Build.VERSION.SDK_INT >= 33) clearCache();
+            cleanStep(false);
+        }
+    };
+
+    private void cleanStep(boolean changing) {
+        if (cApp == null) return;
+        AccessibilityNodeInfo root = settingsRoot();
+        if (root == null) {
+            if (changing) cStillLoading();
+            return;
+        }
+        if (root.getPackageName() == null || cApp.contentEquals(root.getPackageName())) return;
+        long now = SystemClock.uptimeMillis();
+        if (cStage == C_INFO) {
+            if (cLabel.equalsIgnoreCase(lastLabel) && root.getWindowId() == lastWindow && now - cPageAt < 1500) return;
+            Page page = new Page(root, cLabel, storageWords);
+            if (!page.titleFound || page.button == null) {
+                if (changing) cStillLoading();
+                return;
+            }
+            if (!safeClick(page.button)) return;
+            cStage = C_STORAGE;
+            cPageAt = now;
+            cStillLoading();
+            lastLabel = cLabel;
+            lastWindow = root.getWindowId();
+            return;
+        }
+        Page page = new Page(root, cLabel, cacheWords);
+        if (page.dialogOk != null) {                // a pop-up asks to confirm
+            if (cStage == C_TAPPED && safeCacheDialog(root)) {
+                if (safeClick(page.dialogOk)) cTappedAt = now;
+            } else {
+                // Not clearly about the cache, or it mentions data: never confirm it.
+                performGlobalAction(GLOBAL_ACTION_BACK);
+                failCurrent(false);
+            }
+            return;
+        }
+        if (!page.titleFound || page.button == null) {
+            if (changing) cStillLoading();
+            return;
+        }
+        AccessibilityNodeInfo button = page.button;
+        if (dangerous(button)) {            // the "cache" button is really a wipe button: stop here
+            failCurrent(false);
+            return;
+        }
+        if (cStage == C_STORAGE) {
+            if (!button.isEnabled()) {
+                // Greyed out: no cache to clear (or the sizes are still being worked out).
+                if (cGreyAt == 0) cGreyAt = now;
+                if (now - cGreyAt > (cIndex <= 1 ? 2500 : 1500)) cleanedCurrent();
+                return;
+            }
+            cGreyAt = 0;
+            if (!safeClick(button)) return;
+            cStage = C_TAPPED;
+            cTappedAt = now;
+            cStillLoading();
+            return;
+        }
+        // C_TAPPED: Android greys the button out once the cache is empty.
+        if (!button.isEnabled()) {
+            cleanedCurrent();
+        } else if (!cTappedAgain && now - cTappedAt > 1500) {
+            cTappedAgain = true;            // the tap got lost, or the app made new cache: once more
+            if (safeClick(button)) cTappedAt = now;
+        } else if (cTappedAgain && now - cTappedAt > 2500) {
+            failCurrent(true);
+        }
+    }
+
+    /** A pop-up that is only about the cache, with nothing about data, storage wiping or uninstalling. */
+    private boolean safeCacheDialog(AccessibilityNodeInfo root) {
+        boolean cache = false;
+        ArrayDeque<AccessibilityNodeInfo> todo = new ArrayDeque<>();
+        todo.add(root);
+        for (int seen = 0; seen < 200 && !todo.isEmpty(); seen++) {
+            AccessibilityNodeInfo n = todo.poll();
+            for (CharSequence t : new CharSequence[]{n.getText(), n.getContentDescription()}) {
+                if (CacheWords.dangerous(t, dangerWord)) return false;
+                if (CacheWords.aboutCache(t)) cache = true;
+            }
+            for (int i = 0; i < n.getChildCount(); i++) if (n.getChild(i) != null) todo.add(n.getChild(i));
+        }
+        return cache && todo.isEmpty();
+    }
+
+    /** Does this button, or anything inside it, say Clear storage / Clear data / Uninstall...? */
+    private boolean dangerous(AccessibilityNodeInfo node) {
+        ArrayDeque<AccessibilityNodeInfo> todo = new ArrayDeque<>();
+        todo.add(node);
+        for (int seen = 0; seen < 60 && !todo.isEmpty(); seen++) {
+            AccessibilityNodeInfo n = todo.poll();
+            if (CacheWords.dangerous(n.getText(), dangerWord)
+                    || CacheWords.dangerous(n.getContentDescription(), dangerWord)) return true;
+            for (int i = 0; i < n.getChildCount(); i++) if (n.getChild(i) != null) todo.add(n.getChild(i));
+        }
+        return !todo.isEmpty();     // too big to check fully: don't tap it
+    }
+
+    /** Every tap while clearing caches goes through here. */
+    private boolean safeClick(AccessibilityNodeInfo n) {
+        if (n == null || !n.isEnabled() || dangerous(n)) return false;
+        return n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+    }
+
     // ------------------------------------------------------------------ game watch
 
     /** Turn blocking off once you've left this game for a while. */
@@ -400,7 +672,7 @@ public class BoostAccessibility extends AccessibilityService {
         handler.removeCallbacks(alreadyInGame);
         game = gamePackage;
         seenGame = false;
-        if (queue == null) listen(game != null ? WATCHING : IDLE);
+        if (!busy()) listen(game != null ? WATCHING : IDLE);
         if (game != null) handler.postDelayed(alreadyInGame, 1000);
     }
 
@@ -409,7 +681,7 @@ public class BoostAccessibility extends AccessibilityService {
         @Override
         public void run() {
             if (game == null || seenGame) return;
-            if (queue != null) handler.postDelayed(this, 1000);   // still closing apps
+            if (busy()) handler.postDelayed(this, 1000);   // still closing apps
             else seenGame = gameOnTop();
         }
     };
@@ -465,6 +737,10 @@ public class BoostAccessibility extends AccessibilityService {
     public void onAccessibilityEvent(AccessibilityEvent e) {
         if (queue != null) {
             stepSoon();
+            return;
+        }
+        if (cQueue != null) {
+            cleanSoon();
             return;
         }
         if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.getPackageName() != null) {
@@ -552,7 +828,8 @@ public class BoostAccessibility extends AccessibilityService {
 
     /** Debug builds only: logs the page it gave up on, to tune it for other phones. */
     private void debugDump(AccessibilityNodeInfo root) {
-        Log.d(TAG, "gave up, stage=" + stage + " app=" + currentLabel + " root=" + (root == null ? null : root.getPackageName()));
+        Log.d(TAG, "gave up, stage=" + (cQueue != null ? "clean" + cStage : stage) + " app="
+                + (cQueue != null ? cLabel : currentLabel) + " root=" + (root == null ? null : root.getPackageName()));
         if (root != null) dumpNode(root, 0);
     }
 

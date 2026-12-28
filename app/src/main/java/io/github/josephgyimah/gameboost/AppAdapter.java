@@ -32,7 +32,7 @@ import java.util.concurrent.Executors;
  */
 final class AppAdapter extends BaseAdapter {
     interface Listener {
-        /** list is "allowed", "keep" or "closeSystem". */
+        /** list is "allowed", "keep", "closeSystem", "cacheSkip" or "cacheOnly". */
         void onTick(String list, String pkg, boolean on);
         void onPlay(AppEntry app);
     }
@@ -61,7 +61,7 @@ final class AppAdapter extends BaseAdapter {
     private AppEntry.Choices choices =
             new AppEntry.Choices(new HashSet<>(), new HashSet<>(), new HashSet<>(), true);
     private boolean onlyModified;
-    private final String keepLabel, closeLabel;
+    private final String keepLabel, closeLabel, skipLabel, clearLabel;
 
     AppAdapter(Context ctx, Listener listener) {
         this.listener = listener;
@@ -70,11 +70,19 @@ final class AppAdapter extends BaseAdapter {
         this.iconPx = Math.round(40 * ctx.getResources().getDisplayMetrics().density);
         keepLabel = ctx.getString(R.string.keep);
         closeLabel = ctx.getString(R.string.close);
+        skipLabel = ctx.getString(R.string.skip);
+        clearLabel = ctx.getString(R.string.clear);
     }
 
     /** apps must already be A to Z. */
     void setApps(List<AppEntry> apps, AppEntry.Choices choices) {
         aToZ = apps;
+        this.choices = choices;
+        resort();
+    }
+
+    /** New ticks, for example after you picked another cache cleaner mode. */
+    void setChoices(AppEntry.Choices choices) {
         this.choices = choices;
         resort();
     }
@@ -130,7 +138,7 @@ final class AppAdapter extends BaseAdapter {
     private static final class Holder {
         ImageView icon;
         TextView name, pkg;
-        CheckBox net, keep;
+        CheckBox net, keep, clean;
         Button play;
         View card;
     }
@@ -146,6 +154,7 @@ final class AppAdapter extends BaseAdapter {
             h.pkg = view.findViewById(R.id.pkg);
             h.net = view.findViewById(R.id.net);
             h.keep = view.findViewById(R.id.keep);
+            h.clean = view.findViewById(R.id.clean);
             h.play = view.findViewById(R.id.play);
             h.card = view.findViewById(R.id.card);
             view.setTag(h);
@@ -176,6 +185,23 @@ final class AppAdapter extends BaseAdapter {
             listener.onTick(list, app.pkg, on);
             resort();
         });
+
+        // Cache cleaner: "Skip" (all except ticked) or "Clear" (only ticked). Hidden when it clears all apps.
+        boolean skipMode = Cleaner.SKIP.equals(choices.cacheMode);
+        boolean cacheTicks = skipMode || Cleaner.ONLY.equals(choices.cacheMode);
+        h.clean.setOnCheckedChangeListener(null);
+        h.clean.setVisibility(cacheTicks ? View.VISIBLE : View.GONE);
+        if (cacheTicks) {
+            Set<String> cache = choices.cache;
+            String cacheList = skipMode ? "cacheSkip" : "cacheOnly";
+            h.clean.setText(skipMode ? skipLabel : clearLabel);
+            h.clean.setChecked(cache.contains(app.pkg));
+            h.clean.setOnCheckedChangeListener((b, on) -> {
+                if (on) cache.add(app.pkg); else cache.remove(app.pkg);
+                listener.onTick(cacheList, app.pkg, on);
+                resort();
+            });
+        }
 
         // Tap a card to show its Boost button (only one at a time); tap again to hide it.
         boolean open = app.launchable && app.pkg.equals(expanded);

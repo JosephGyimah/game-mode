@@ -77,6 +77,7 @@ public class DeviceTest {
         waitFor(() -> !BoostVpnService.running, 5000);
         BoostVpnService.testIncludeSelf = false;
         BoostAccessibility.leaveGraceMs = 20000;
+        BoostAccessibility.testCacheWords = null;
     }
 
     // ---------------------------------------------------------------- internet
@@ -334,6 +335,9 @@ public class DeviceTest {
         }
         Labels names = Labels.open(ctx);
         assertEquals("Force stop", names.forceStop(ctx));
+        assertEquals("Clear cache", names.clearCache(ctx));
+        Log.i(TAG, "storage words: " + names.storage(ctx) + " / " + names.clearCache(ctx) + " / " + names.clearData(ctx));
+        assertTrue("the wipe button's name wasn't read", CacheWords.dangerous(names.clearData(ctx)));
         for (ApplicationInfo ai : installed) {
             assertEquals(String.valueOf(ai.loadLabel(pm)).replace('\n', ' ').trim(), names.get(ai, pm));
         }
@@ -455,6 +459,129 @@ public class DeviceTest {
         } finally {
             sh("pm enable " + off);
         }
+    }
+
+    // ---------------------------------------------------------------- clearing caches
+
+    @Test
+    public void clearsCacheAndKeepsData() throws Exception {
+        enableAccessibility();
+        String a = DUMMY + ".d2", b = DUMMY + ".d3";
+        start(a);
+        start(b);
+        assertTrue("no cache to clear", hasCache(a) && hasCache(b));
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicInteger cleaned = new AtomicInteger(-1);
+        AtomicReference<List<String>> failed = new AtomicReference<>();
+        AtomicReference<Boolean> card = new AtomicReference<>(false);
+        long t0 = SystemClock.uptimeMillis();
+        inst.runOnMainSync(() -> BoostAccessibility.instance.clean(java.util.Arrays.asList(a, b), (n, f) -> {
+            cleaned.set(n);
+            failed.set(f);
+            done.countDown();
+        }));
+        inst.runOnMainSync(() -> card.set(BoostAccessibility.instance.overlayShowing()));
+        assertTrue("cleaning never finished", done.await(60, TimeUnit.SECONDS));
+        Log.i(TAG, "cleared 2 apps in " + (SystemClock.uptimeMillis() - t0) + " ms, failed " + failed.get());
+        assertTrue("no card while clearing", card.get());
+        assertEquals("couldn't clear: " + failed.get(), 2, cleaned.get());
+        assertTrue(failed.get().isEmpty());
+        assertFalse(a + " still has cache", hasCache(a));
+        assertFalse(b + " still has cache", hasCache(b));
+        assertTrue(a + " lost its data", hasData(a));
+        assertTrue(b + " lost its data", hasData(b));
+        assertEquals("helper kept listening", 0, BoostAccessibility.instance.listeningFor());
+    }
+
+    /** Even if the phone called its wipe button "Clear cache", the helper must refuse to tap it. */
+    @Test
+    public void neverTapsClearStorage() throws Exception {
+        enableAccessibility();
+        start(DUMMY + ".d4");
+        String[][] fakes = {{"Clear storage"}, {"Clear data"}, {"清除数据"}};
+        for (String[] fake : fakes) {
+            BoostAccessibility.testCacheWords = fake;
+            CountDownLatch done = new CountDownLatch(1);
+            AtomicReference<List<String>> failed = new AtomicReference<>();
+            AtomicInteger cleaned = new AtomicInteger(-1);
+            inst.runOnMainSync(() -> BoostAccessibility.instance.clean(
+                    Collections.singletonList(DUMMY + ".d4"), (n, f) -> {
+                        cleaned.set(n);
+                        failed.set(f);
+                        done.countDown();
+                    }));
+            assertTrue("never finished", done.await(60, TimeUnit.SECONDS));
+            assertEquals(fake[0] + " was treated as done", 0, cleaned.get());
+            assertEquals("the app it refused isn't reported", Collections.singletonList("Dummy app 4"), failed.get());
+            assertTrue("the app's data was wiped", hasData(DUMMY + ".d4"));
+            assertTrue("the app's cache was touched", hasCache(DUMMY + ".d4"));
+        }
+    }
+
+    @Test
+    public void clearCacheButtonClearsOnlyTheTickedApps() {
+        enableAccessibility();
+        String ticked = DUMMY + ".d5", other = DUMMY + ".d6";
+        start(ticked);
+        start(other);
+        openScreen();
+        tap("All apps ▾");
+        tap("Only ticked");
+        search("Dummy app 5");
+        tap("Clear");
+        assertTrue(waitFor(() -> new Prefs(ctx).cacheOnly().contains(ticked), 5000));
+        tap("Clear cache");
+        assertTrue("ticked app's cache wasn't cleared", waitFor(() -> !hasCache(ticked), 40000));
+        assertTrue("the result isn't shown", waitFor(() -> node("Last clear: 1 app(s) cleared.") != null, 30000));
+        assertTrue("cleared an app that wasn't ticked", hasCache(other));
+        assertTrue(hasData(ticked));
+    }
+
+    @Test
+    public void skipModeLeavesOutTheTickedApps() {
+        Prefs p = new Prefs(ctx);
+        p.setCacheMode(Cleaner.SKIP);
+        p.setCacheSkip(DUMMY + ".d7", true);
+        List<String> t = Cleaner.targets(ctx);
+        assertFalse("skipped app is cleared", t.contains(DUMMY + ".d7"));
+        assertTrue(t.contains(DUMMY + ".d8"));
+        assertFalse("clears itself", t.contains(ctx.getPackageName()));
+        p.setCacheMode(Cleaner.ONLY);
+        p.setCacheOnly(DUMMY + ".d8", true);
+        assertEquals(Collections.singletonList(DUMMY + ".d8"), Cleaner.targets(ctx));
+    }
+
+    /** Android's own screen clears every app at once, after "All files access" is allowed. */
+    @Test
+    public void allAppsUsesAndroidsOwnScreen() {
+        assumeTrue("no clear-all screen on this Android", Cleaner.systemScreen(ctx) != null);
+        sh("appops set --uid " + ctx.getPackageName() + " MANAGE_EXTERNAL_STORAGE allow");
+        String app = DUMMY + ".d8";
+        start(app);
+        assertTrue(hasCache(app));
+        openScreen();
+        tap("Clear cache");
+        // Android asks you to confirm: tap its main button, like you would.
+        assertTrue("Android's screen never asked", waitFor(() -> {
+            android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+            if (root == null || ctx.getPackageName().contentEquals(root.getPackageName())) return false;
+            List<android.view.accessibility.AccessibilityNodeInfo> b = root.findAccessibilityNodeInfosByViewId("android:id/button1");
+            if (b.isEmpty()) return false;
+            Log.i(TAG, "clear-all screen: " + root.getPackageName() + " button " + b.get(0).getText());
+            return b.get(0).performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+        }, 15000));
+        assertTrue("other app's cache wasn't cleared", waitFor(() -> !hasCache(app), 20000));
+        assertTrue("data was touched", hasData(app));
+        assertTrue("the result isn't shown", waitFor(() -> node("Last clear: every app, by Android.") != null, 20000));
+        sh("appops set --uid " + ctx.getPackageName() + " MANAGE_EXTERNAL_STORAGE default");
+    }
+
+    private boolean hasCache(String pkg) {
+        return sh("run-as " + pkg + " ls cache").contains("junk.bin");
+    }
+
+    private boolean hasData(String pkg) {
+        return sh("run-as " + pkg + " cat files/keep.txt").contains("keep me");
     }
 
     // ---------------------------------------------------------------- helpers
