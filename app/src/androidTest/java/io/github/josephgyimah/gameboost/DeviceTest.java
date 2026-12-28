@@ -72,6 +72,8 @@ public class DeviceTest {
 
     @After
     public void tearDown() {
+        // Let a sweep the test started finish, so it can't spill into the next test.
+        waitFor(() -> BoostAccessibility.instance == null || !BoostAccessibility.instance.working(), 60000);
         if (BoostAccessibility.instance != null) inst.runOnMainSync(() -> BoostAccessibility.instance.watch(null));
         inst.runOnMainSync(() -> BoostVpnService.stop(ctx));
         waitFor(() -> !BoostVpnService.running, 5000);
@@ -561,6 +563,7 @@ public class DeviceTest {
         assertTrue(hasCache(app));
         openScreen();
         tap("Clear cache");
+        long t0 = SystemClock.uptimeMillis();
         // Android asks you to confirm: tap its main button, like you would.
         assertTrue("Android's screen never asked", waitFor(() -> {
             android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
@@ -570,9 +573,13 @@ public class DeviceTest {
             Log.i(TAG, "clear-all screen: " + root.getPackageName() + " button " + b.get(0).getText());
             return b.get(0).performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
         }, 15000));
-        assertTrue("other app's cache wasn't cleared", waitFor(() -> !hasCache(app), 20000));
+        boolean shown = waitFor(() -> node("Last clear: every app, by Android.") != null, 30000);
+        boolean cleared = waitFor(() -> !hasCache(app), 30000);
+        Log.i(TAG, "clear-all screen: result shown " + shown + ", other app's cache gone " + cleared + " after "
+                + (SystemClock.uptimeMillis() - t0) + " ms; cache now: " + sh("run-as " + app + " ls -l cache"));
+        assertTrue("the result isn't shown", shown);
+        assertTrue("other app's cache wasn't cleared", cleared);
         assertTrue("data was touched", hasData(app));
-        assertTrue("the result isn't shown", waitFor(() -> node("Last clear: every app, by Android.") != null, 20000));
         sh("appops set --uid " + ctx.getPackageName() + " MANAGE_EXTERNAL_STORAGE default");
     }
 
@@ -628,14 +635,19 @@ public class DeviceTest {
     }
 
     private void search(String text) {
-        android.view.accessibility.AccessibilityNodeInfo box = null;
-        java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo> todo = new java.util.ArrayDeque<>();
-        todo.add(ui.getRootInActiveWindow());
-        while (box == null && !todo.isEmpty()) {
-            android.view.accessibility.AccessibilityNodeInfo n = todo.poll();
-            if (n.isEditable()) box = n;
-            for (int i = 0; i < n.getChildCount(); i++) if (n.getChild(i) != null) todo.add(n.getChild(i));
-        }
+        AtomicReference<android.view.accessibility.AccessibilityNodeInfo> found = new AtomicReference<>();
+        waitFor(() -> {     // a menu that was just closed can still be on top for a moment
+            java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo> todo = new java.util.ArrayDeque<>();
+            android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+            if (root != null) todo.add(root);
+            while (found.get() == null && !todo.isEmpty()) {
+                android.view.accessibility.AccessibilityNodeInfo n = todo.poll();
+                if (n.isEditable()) found.set(n);
+                for (int i = 0; i < n.getChildCount(); i++) if (n.getChild(i) != null) todo.add(n.getChild(i));
+            }
+            return found.get() != null;
+        }, 5000);
+        android.view.accessibility.AccessibilityNodeInfo box = found.get();
         assertTrue("no search box", box != null);
         Bundle b = new Bundle();
         b.putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);

@@ -401,6 +401,11 @@ public class BoostAccessibility extends AccessibilityService {
         return info == null ? -1 : info.eventTypes;
     }
 
+    /** True while closing apps or clearing caches (for tests). */
+    boolean working() {
+        return busy();
+    }
+
     /** True while the cover screen is up (for tests). */
     boolean overlayShowing() {
         return overlay != null;
@@ -434,7 +439,11 @@ public class BoostAccessibility extends AccessibilityService {
 
     /** Opens each app's storage page and taps Clear cache, behind the same card as closing apps. */
     void clean(List<String> packages, Cleaned done) {
-        if (busy() || packages.isEmpty()) {
+        if (busy()) {                   // still closing apps: start right after
+            handler.postDelayed(() -> clean(packages, done), 500);
+            return;
+        }
+        if (packages.isEmpty()) {
             done.done(0, new ArrayList<>());
             return;
         }

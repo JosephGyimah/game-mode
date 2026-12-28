@@ -462,6 +462,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_CLEAN) {
             waitingForClean = false;
+            if (BuildConfig.DEBUG) android.util.Log.d("GameBoost", "clear-all screen answered " + resultCode);
             if (resultCode == RESULT_OK) Remote.cleanedAll(this);
             Toast.makeText(this, resultCode == RESULT_OK ? R.string.cleaned_all : R.string.clean_cancelled,
                     Toast.LENGTH_LONG).show();
