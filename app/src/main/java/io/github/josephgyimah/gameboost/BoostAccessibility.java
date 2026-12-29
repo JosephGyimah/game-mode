@@ -43,6 +43,11 @@ public class BoostAccessibility extends AccessibilityService {
     private static final long FIRST_STEP_TIMEOUT_MS = 3500, STEP_TIMEOUT_MS = 2000;
     /** ...but keep waiting up to this long while a slow App info page is still loading. */
     private static final long PAGE_MAX_MS = 12000;
+    /**
+     * After OK, wait up to this long for Android to show the app as stopped. Android 16's App info
+     * can take over a second; leaving the page sooner can drop the stop altogether.
+     */
+    private static final long STOP_WAIT_MS = 3000;
     /** Look again this often: Android reports page changes up to a tenth of a second late. */
     private static final long LOOK_AGAIN_MS = 40;
     /** How long you can be away from the game before blocking turns off. Tests shorten it. */
@@ -57,7 +62,7 @@ public class BoostAccessibility extends AccessibilityService {
     private List<String> retry;      // didn't stop the first time
     private boolean retried;
     private int index;
-    private int closed;
+    private int closed, sweepSize;
     private String current;
     private String currentLabel;
     private int stage; // 0 = on App info, 1 = waiting for the confirm dialog, 2 = waiting for it to stop
@@ -127,6 +132,7 @@ public class BoostAccessibility extends AccessibilityService {
                 "Force stop", "Stop", "强行停止", "结束运行", "強制停止"};
         okLabels = new String[]{names.ok(this), getString(android.R.string.ok), "OK", "确定", "Force stop"};
         queue = new ArrayList<>(packages);
+        sweepSize = queue.size();
         retry = new ArrayList<>();
         retried = false;
         index = 0;
@@ -159,8 +165,14 @@ public class BoostAccessibility extends AccessibilityService {
         handler.removeCallbacks(checkStopped);
         if (queue == null) return;
         // Count the previous app only if Android really shows it as stopped.
+        if (BuildConfig.DEBUG && current != null) {
+            Log.d(TAG, "close " + current + " stage=" + stage + " stopped=" + isStopped(current) + " greyedAt=" + greyedAt
+                    + " retried=" + retried + " ms=" + (SystemClock.uptimeMillis() - pageOpenedAt)
+                    + (stage == 2 ? " stopWaitMs=" + (SystemClock.uptimeMillis() - tappedAt) : ""));
+        }
         if (current != null) {
-            if (stage > 0 && isStopped(current)) closed++;
+            // In the retry pass an app that stopped late shows greyed out (stage 0): it still counts.
+            if ((stage > 0 || retried) && isStopped(current)) closed++;
             else if (stage == 2) retry.add(current);
         }
         current = null;
@@ -216,6 +228,7 @@ public class BoostAccessibility extends AccessibilityService {
     }
 
     private void finishSweep() {
+        if (BuildConfig.DEBUG) Log.d(TAG, "EVAL sweep closed " + closed + " of " + sweepSize);
         queue = null;
         retry = null;
         names = null;
@@ -254,7 +267,7 @@ public class BoostAccessibility extends AccessibilityService {
         @Override
         public void run() {
             if (current == null) return;
-            if (isStopped(current) || SystemClock.uptimeMillis() - tappedAt > 700) next();
+            if (isStopped(current) || SystemClock.uptimeMillis() - tappedAt > STOP_WAIT_MS) next();
             else handler.postDelayed(this, 15);
         }
     };
@@ -561,6 +574,7 @@ public class BoostAccessibility extends AccessibilityService {
 
     private void finishClean() {
         int cleaned = cCleaned;
+        if (BuildConfig.DEBUG) Log.d(TAG, "EVAL clean cleared " + cleaned + " couldn't " + cFailed.size() + " " + cFailed);
         List<String> failed = cFailed;
         cQueue = null;
         cRetry = null;
