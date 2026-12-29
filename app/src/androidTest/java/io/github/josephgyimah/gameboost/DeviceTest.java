@@ -560,6 +560,32 @@ public class DeviceTest {
         assertFalse("clears itself", t.contains(ctx.getPackageName()));
     }
 
+    /** Old version, for the speed comparison only. */
+    @Test
+    public void timesAWholeClear() throws Exception {
+        enableAccessibility();
+        for (String p : dummies()) start(p);
+        sh("input keyevent KEYCODE_HOME");
+        List<String> all = Cleaner.targets(ctx);
+        long t = timeClean(all);
+        Log.i(TAG, "SPEED every app: " + all.size() + " apps in " + t + " ms = " + t / Math.max(1, all.size()) + " ms per app");
+        for (String p : dummies()) start(p);
+        sh("input keyevent KEYCODE_HOME");
+        long d = timeClean(java.util.Arrays.asList(dummies()));
+        Log.i(TAG, "SPEED 8 test apps with cache: " + d + " ms = " + d / 8 + " ms per app");
+    }
+
+    private long timeClean(List<String> apps) throws Exception {
+        CountDownLatch done = new CountDownLatch(1);
+        long t0 = SystemClock.uptimeMillis();
+        inst.runOnMainSync(() -> BoostAccessibility.instance.clean(apps, (n, f) -> {
+            Log.i(TAG, "SPEED cleared " + n + ", couldn't " + f);
+            done.countDown();
+        }));
+        assertTrue("clear never finished", done.await(240, TimeUnit.SECONDS));
+        return SystemClock.uptimeMillis() - t0;
+    }
+
     private boolean hasCache(String pkg) {
         return sh("run-as " + pkg + " ls cache").contains("junk.bin");
     }
