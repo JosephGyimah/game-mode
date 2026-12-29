@@ -469,8 +469,8 @@ public class DeviceTest {
     public void clearsCacheAndKeepsData() throws Exception {
         enableAccessibility();
         String a = DUMMY + ".d2", b = DUMMY + ".d3";
-        start(a);
-        start(b);
+        startFresh(a);
+        startFresh(b);
         assertTrue("no cache to clear", hasCache(a) && hasCache(b));
         CountDownLatch done = new CountDownLatch(1);
         AtomicInteger cleaned = new AtomicInteger(-1);
@@ -499,7 +499,7 @@ public class DeviceTest {
     @Test
     public void neverTapsClearStorage() throws Exception {
         enableAccessibility();
-        start(DUMMY + ".d4");
+        startFresh(DUMMY + ".d4");
         String[][] fakes = {{"Clear storage"}, {"Clear data"}, {"清除数据"}};
         for (String[] fake : fakes) {
             BoostAccessibility.testCacheWords = fake;
@@ -524,8 +524,8 @@ public class DeviceTest {
     public void clearCacheButtonClearsOnlyTheTickedApps() {
         enableAccessibility();
         String ticked = DUMMY + ".d5", other = DUMMY + ".d6";
-        start(ticked);
-        start(other);
+        startFresh(ticked);
+        startFresh(other);
         openScreen();
         tap("All apps ▾");
         tap("Only ticked");
@@ -564,7 +564,7 @@ public class DeviceTest {
     @Test
     public void showsTheSpaceToFreeBeforeClearing() {
         String app = DUMMY + ".d2";
-        start(app);
+        startFresh(app);
         Prefs p = new Prefs(ctx);
         p.setCacheMode(Cleaner.ONLY);
         p.setCacheOnly(app, true);
@@ -590,8 +590,8 @@ public class DeviceTest {
         sh("appops set " + ctx.getPackageName() + " GET_USAGE_STATS allow");
         try {
             String big = DUMMY + ".d3", empty = DUMMY + ".d6";
-            start(big);
-            start(empty);
+            startFresh(big);
+            startFresh(empty);
             sh("run-as " + empty + " rm -rf cache/junk.bin");
             Cleaner.Plan plan = Cleaner.plan(ctx, java.util.Arrays.asList(empty, big));
             assertEquals(Collections.singletonList(big), plan.visit);
@@ -606,7 +606,7 @@ public class DeviceTest {
     @Test
     public void timesAWholeClear() throws Exception {
         enableAccessibility();
-        for (String p : dummies()) start(p);
+        for (String p : dummies()) startFresh(p);
         sh("input keyevent KEYCODE_HOME");
         List<String> all = Cleaner.targets(ctx);
         sh("appops set " + ctx.getPackageName() + " GET_USAGE_STATS allow");
@@ -616,10 +616,11 @@ public class DeviceTest {
         } finally {
             sh("appops set " + ctx.getPackageName() + " GET_USAGE_STATS default");
         }
-        long t = timeClean(all);
-        Log.i(TAG, "SPEED every app: " + all.size() + " apps in " + t + " ms = " + t / Math.max(1, all.size())
-                + " ms per app; with sizes known it visits " + plan.visit.size() + " (" + plan.nothing + " hold almost nothing)");
-        for (String p : dummies()) start(p);
+        long t = timeClean(plan.visit);
+        Log.i(TAG, "SPEED every app, new way: " + all.size() + " apps, visited " + plan.visit.size() + " ("
+                + plan.nothing + " hold almost nothing) in " + t + " ms = " + t / Math.max(1, plan.visit.size())
+                + " ms per visited app");
+        for (String p : dummies()) startFresh(p);
         sh("input keyevent KEYCODE_HOME");
         long d = timeClean(java.util.Arrays.asList(dummies()));
         Log.i(TAG, "SPEED 8 test apps with cache: " + d + " ms = " + d / 8 + " ms per app");
@@ -657,6 +658,12 @@ public class DeviceTest {
     private void start(String pkg) {
         sh("am start -W -n " + pkg + "/" + DUMMY + ".Main");
         assertTrue(pkg + " didn't start", waitFor(() -> isRunning(pkg), 10000));
+    }
+
+    /** Starts it anew, so it leaves fresh cache even if an earlier test cleared it. */
+    private void startFresh(String pkg) {
+        sh("am force-stop " + pkg);
+        start(pkg);
     }
 
     private void openScreen() {

@@ -106,6 +106,7 @@ final class Cleaner {
         Set<String> only = p.cacheOnly();
         Set<String> skip = SKIP.equals(mode) ? p.cacheSkip() : new HashSet<>();
         skip.add(c.getPackageName());
+        skip.add("com.android.settings");   // the page it taps on: its own cache can't be cleared from inside it
         Set<String> launchable = ONLY.equals(mode) ? null : AppEntry.launchablePackages(pm);
         List<String> out = new ArrayList<>();
         for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
