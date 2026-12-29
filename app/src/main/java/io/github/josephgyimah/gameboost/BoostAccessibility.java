@@ -159,6 +159,10 @@ public class BoostAccessibility extends AccessibilityService {
         handler.removeCallbacks(checkStopped);
         if (queue == null) return;
         // Count the previous app only if Android really shows it as stopped.
+        if (BuildConfig.DEBUG && current != null) {
+            Log.d(TAG, "close " + current + " stage=" + stage + " stopped=" + isStopped(current) + " greyedAt=" + greyedAt
+                    + " retried=" + retried + " ms=" + (SystemClock.uptimeMillis() - pageOpenedAt));
+        }
         if (current != null) {
             if (stage > 0 && isStopped(current)) closed++;
             else if (stage == 2) retry.add(current);

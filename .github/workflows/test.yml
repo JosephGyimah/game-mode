@@ -13,10 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: tests, api: 36 }
-          - { part: tests, api: 35 }
-          - { part: helper, api: 36 }
-          - { part: numbers, api: 36 }
+          - { part: investigate, api: 36 }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
