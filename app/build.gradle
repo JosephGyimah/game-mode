@@ -10,8 +10,8 @@ android {
         applicationId 'io.github.josephgyimah.gameboost'
         minSdk 29          // Android 10+
         targetSdk 35       // Android 15
-        versionCode 8
-        versionName '1.7'
+        versionCode 9
+        versionName '1.8'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
