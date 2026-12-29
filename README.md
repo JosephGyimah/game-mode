@@ -58,4 +58,4 @@ Apps you changed are shown first, then the ones ticked by default. The button be
 
 ## Build and tests
 
-Every push to `main` builds the APK onto the `latest` release and runs unit tests, lint and 27 tests on Android 15 and 16 emulators, including tapping through the real screen. A second emulator measures speed and memory (`ci/bench.sh`).
+Every push to `main` builds the APK onto the `latest` release and runs unit tests, lint and 30 tests on Android 15 and 16 emulators, including tapping through the real screen. A second emulator measures speed and memory (`ci/bench.sh`).
