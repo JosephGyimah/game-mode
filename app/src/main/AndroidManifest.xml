@@ -13,6 +13,10 @@
          its own auto-close helper back on after the phone switched it off. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Only if you switch on Usage access: shows how much cache Clear cache would free.
+         Game Boost reads only apps' storage sizes with it. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
     <!-- To list your apps in the picker. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />

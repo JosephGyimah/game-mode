@@ -88,6 +88,15 @@
             android:textColor="@color/muted" />
     </LinearLayout>
 
+    <!-- About how much the next clear frees, or how to see it. -->
+    <TextView
+        android:id="@+id/cacheSize"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="@color/muted"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/lastClean"
         android:layout_width="match_parent"

@@ -434,6 +434,9 @@ public class BoostAccessibility extends AccessibilityService {
     private boolean cTappedAgain;
     private boolean cStepPosted;
     private String[] storageWords, cacheWords;
+    /** Opening each app's storage page straight away (Android 16 has a way): one page per app, not two. */
+    private boolean cDirect, cOpenedDirect;
+    private static final String APP_STORAGE = "com.android.settings.APP_STORAGE_SETTINGS";
     private String dangerWord;
     private Cleaned onCleaned;
 
@@ -443,7 +446,7 @@ public class BoostAccessibility extends AccessibilityService {
             handler.postDelayed(() -> clean(packages, done), 500);
             return;
         }
-        if (packages.isEmpty()) {
+        if (packages.isEmpty()) {         // nothing worth clearing
             done.done(0, new ArrayList<>());
             return;
         }
@@ -460,6 +463,7 @@ public class BoostAccessibility extends AccessibilityService {
         cApp = null;
         onCleaned = done;
         lastLabel = null;
+        cDirect = storageIntent(getPackageName()).resolveActivity(getPackageManager()) != null;
         listen(CLOSING);
         showOverlay();
         nextClean();
@@ -468,8 +472,16 @@ public class BoostAccessibility extends AccessibilityService {
     /** Its page never got ready, or the cache didn't clear: once more at the end, then it's reported. */
     private final Runnable cTimeout = () -> {
         if (BuildConfig.DEBUG) debugDump(settingsRoot());
+        // The shortcut never showed a usable page (a phone can change it): use App info from now on.
+        if (cOpenedDirect && cCleaned == 0) cDirect = false;
         failCurrent(true);
     };
+
+    private static Intent storageIntent(String pkg) {
+        return new Intent(APP_STORAGE, Uri.fromParts("package", pkg, null)).putExtra("package", pkg)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK
+                        | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+    }
 
     private void failCurrent(boolean tryAgain) {
         if (cApp != null) {
@@ -511,10 +523,24 @@ public class BoostAccessibility extends AccessibilityService {
             handler.post(this::nextClean);
             return;
         }
+        // The retry pass always goes the long way, through App info.
+        cOpenedDirect = cDirect && !cRetried;
         try {
-            openAppInfo(cApp);
+            if (cOpenedDirect) {
+                startActivity(storageIntent(cApp));
+                cStage = C_STORAGE;
+            } else {
+                openAppInfo(cApp);
+            }
         } catch (RuntimeException e) {
-            failCurrent(false);
+            if (cOpenedDirect) {
+                cDirect = false;
+                cIndex--;               // same app again, the long way
+                cApp = null;
+                handler.post(this::nextClean);
+            } else {
+                failCurrent(false);
+            }
             return;
         }
         cPageAt = SystemClock.uptimeMillis();
@@ -609,6 +635,9 @@ public class BoostAccessibility extends AccessibilityService {
             return;
         }
         AccessibilityNodeInfo button = page.button;
+        // Two apps can share a name: don't mistake the page before for this one.
+        if (cStage == C_STORAGE && cOpenedDirect && cLabel.equalsIgnoreCase(lastLabel) && root.getWindowId() == lastWindow
+                && now - cPageAt < 1500) return;
         if (dangerous(button)) {            // the "cache" button is really a wipe button: stop here
             failCurrent(false);
             return;
@@ -624,6 +653,8 @@ public class BoostAccessibility extends AccessibilityService {
             if (!safeClick(button)) return;
             cStage = C_TAPPED;
             cTappedAt = now;
+            lastLabel = cLabel;
+            lastWindow = root.getWindowId();
             cStillLoading();
             return;
         }

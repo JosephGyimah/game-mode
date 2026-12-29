@@ -55,6 +55,8 @@ public class BoostProvider extends ContentProvider {
                 out.putInt("lastCleaned", p.lastCleaned());
                 out.putInt("lastCleanTotal", p.lastCleanTotal());
                 out.putString("lastCleanFailed", p.lastCleanFailed());
+                out.putLong("lastFreed", p.lastFreed());
+                out.putInt("lastNothing", p.lastNothing());
                 break;
             case "tick": {
                 boolean on = extras != null && extras.getBoolean("on");
@@ -91,6 +93,12 @@ public class BoostProvider extends ContentProvider {
             case "close":
                 main.post(() -> closeThenPlay(c, arg));
                 break;
+            case "cacheSize": {     // the estimate shown before you clear; runs off the screen's main thread
+                Cleaner.Plan plan = Cleaner.plan(c, Cleaner.targets(c));
+                out.putInt("apps", plan.visit.size());
+                out.putLong("bytes", plan.bytes);
+                break;
+            }
             case "clean":
                 main.post(() -> Helper.whenReady(c, () -> cleanNow(c)));
                 break;
@@ -123,9 +131,24 @@ public class BoostProvider extends ContentProvider {
             Toast.makeText(c, R.string.helper_for_cache, Toast.LENGTH_LONG).show();
             return;
         }
-        java.util.List<String> apps = Cleaner.targets(c);
-        a.clean(apps, (cleaned, failed) -> {
-            new Prefs(c).setLastClean(cleaned, cleaned + failed.size(), android.text.TextUtils.join(", ", failed));
+        // Measured before and after (if Usage access is on), so the result says what was really freed.
+        new Thread(() -> {
+            Cleaner.Plan plan = Cleaner.plan(c, Cleaner.targets(c));
+            java.util.List<String> apps = plan.visit;
+            long before = plan.bytes;
+            Runnable start = () -> a.clean(apps, (cleaned, failed) -> new Thread(() -> {
+                long after = before < 0 ? -1 : Cleaner.cacheBytes(c, apps);
+                long freed = after < 0 ? -1 : Math.max(0, before - after);
+                new Prefs(c).setLastClean(cleaned, cleaned + failed.size(), android.text.TextUtils.join(", ", failed),
+                        freed, plan.nothing);
+                new Handler(Looper.getMainLooper()).post(() -> showResult(c, cleaned));
+            }).start());
+            new Handler(Looper.getMainLooper()).post(start);
+        }).start();
+    }
+
+    private static void showResult(Context c, int cleaned) {
+        {
             BoostAccessibility s = BoostAccessibility.instance;
             try {
                 (s != null ? s : c).startActivity(new Intent(c, MainActivity.class)
@@ -133,7 +156,7 @@ public class BoostProvider extends ContentProvider {
             } catch (RuntimeException e) {
                 Toast.makeText(c, c.getString(R.string.cleaned_n, cleaned), Toast.LENGTH_LONG).show();
             }
-        });
+        }
     }
 
     private static void launch(Context c, String pkg) {

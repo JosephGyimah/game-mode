@@ -58,7 +58,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     private boolean onlyModified;
     private TextView status, closer;
     private Button boost, toggle, closeApps, cleanCache, cacheModeButton;
-    private TextView lastClean;
+    private TextView lastClean, cacheSize;
     /** Cache cleaner: "all", "skip" or "only" (see Cleaner). */
     private String cacheMode = Cleaner.ALL;
     private boolean connected, running, autoClose;
@@ -113,6 +113,8 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         cleanCache = findViewById(R.id.cleanCache);
         cacheModeButton = findViewById(R.id.cacheMode);
         lastClean = findViewById(R.id.lastClean);
+        cacheSize = findViewById(R.id.cacheSize);
+        cacheSize.setOnClickListener(v -> openUsageAccess());
         cleanCache.setOnClickListener(v -> cleanCache());
         cacheModeButton.setOnClickListener(v -> chooseCacheMode());
         lastClean.setOnClickListener(v -> new AlertDialog.Builder(this)
@@ -152,6 +154,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
         io.execute(() -> {
             Bundle p = Remote.prefs(this);
             runOnUiThread(() -> showCache(p));
+            measureCache();
         });
     }
 
@@ -269,10 +272,51 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
                 : Cleaner.ONLY.equals(cacheMode) ? R.string.cache_only : R.string.cache_all);
         int cleaned = prefs.getInt("lastCleaned"), total = prefs.getInt("lastCleanTotal");
         String failed = prefs.getString("lastCleanFailed", "");
-        if (total == 0) lastClean.setText("");
-        else if (failed.isEmpty()) lastClean.setText(getString(R.string.last_clean_ok, total));
-        else lastClean.setText(getString(R.string.last_clean_failed, cleaned, total, failed));
+        long freed = prefs.getLong("lastFreed", -1);
+        int nothing = prefs.getInt("lastNothing");
+        StringBuilder t = new StringBuilder();
+        if (total == 0 && nothing > 0) t.append(getString(R.string.last_clean_none));
+        if (total > 0) {
+            t.append(failed.isEmpty() ? getString(R.string.last_clean_ok, total)
+                    : getString(R.string.last_clean_failed, cleaned, total));
+            if (freed >= 0) t.append(' ').append(getString(R.string.last_clean_freed,
+                    android.text.format.Formatter.formatShortFileSize(this, freed)));
+            if (!failed.isEmpty()) t.append(' ').append(getString(R.string.last_clean_couldnt, failed));
+        }
+        if (nothing > 0) t.append(' ').append(getString(R.string.last_clean_nothing, nothing));
+        lastClean.setText(t);
         lastClean.setVisibility(lastClean.length() == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    /** Runs on the io thread: asks the background part how much cache the next clear would free. */
+    private void measureCache() {
+        Bundle b = Remote.cacheSize(this);
+        if (!b.containsKey("bytes")) return;
+        long bytes = b.getLong("bytes");
+        int apps = b.getInt("apps");
+        runOnUiThread(() -> {
+            cacheSize.setText(bytes < 0 ? getString(R.string.cache_size_hint) : getString(R.string.cache_size,
+                    android.text.format.Formatter.formatShortFileSize(this, bytes), apps));
+            cacheSize.setClickable(bytes < 0);
+            cacheSize.setVisibility(View.VISIBLE);
+        });
+    }
+
+    /** Waits a moment, so ticking several apps in a row measures once. */
+    private final Runnable measureSoon = () -> io.execute(this::measureCache);
+
+    /** Android's Usage access page, for Game Boost if the phone allows going straight there. */
+    private void openUsageAccess() {
+        openedSettings = true;
+        try {
+            startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
+        } catch (ActivityNotFoundException e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+            } catch (ActivityNotFoundException ignored) {
+                openedSettings = false;
+            }
+        }
     }
 
     /** All apps, all except the ticked ones, or only the ticked ones. */
@@ -289,6 +333,7 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
             Bundle p = Remote.prefs(this);
             showCache(p);
             adapter.setChoices(choices(p));     // shows or hides the Skip / Clear ticks
+            io.execute(this::measureCache);
             return true;
         });
         m.show();
@@ -390,6 +435,10 @@ public class MainActivity extends Activity implements AppAdapter.Listener {
     @Override
     public void onTick(String list, String pkg, boolean on) {
         Remote.tick(this, list, pkg, on); // applies to the running VPN right away
+        if (list.startsWith("cache")) {
+            handler.removeCallbacks(measureSoon);
+            handler.postDelayed(measureSoon, 400);
+        }
         handler.postDelayed(this::refresh, 500);
     }
 

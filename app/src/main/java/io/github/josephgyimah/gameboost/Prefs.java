@@ -68,9 +68,15 @@ final class Prefs {
 
     String lastCleanFailed() { return sp.getString("lastCleanFailed", ""); }
 
-    void setLastClean(int cleaned, int total, String failed) {
+    /** Space the last clear freed, in bytes, or -1 if it couldn't be measured. */
+    long lastFreed() { return sp.getLong("lastFreed", -1); }
+
+    /** Apps the last clear left out because they held almost no cache. */
+    int lastNothing() { return sp.getInt("lastNothing", 0); }
+
+    void setLastClean(int cleaned, int total, String failed, long freed, int nothing) {
         sp.edit().putInt("lastCleaned", cleaned).putInt("lastCleanTotal", total)
-                .putString("lastCleanFailed", failed).apply();
+                .putString("lastCleanFailed", failed).putLong("lastFreed", freed).putInt("lastNothing", nothing).apply();
     }
 
     boolean seeded() { return sp.getBoolean("seeded", false); }

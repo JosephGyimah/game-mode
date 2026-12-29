@@ -53,6 +53,9 @@ final class Remote {
         call(c, "flag", null, e);
     }
 
+    /** apps and bytes: the cache the next clear would free (bytes -1 = no Usage access). */
+    static Bundle cacheSize(Context c) { return call(c, "cacheSize", null, null); }
+
     /** Clears caches the chosen way, with the helper. */
     static void clean(Context c) { call(c, "clean", null, null); }
 

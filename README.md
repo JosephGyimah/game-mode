@@ -34,7 +34,7 @@ It then comes back whenever you open the app or press Boost. Your other accessib
 
 Clears other apps' temporary files. Logins, saves and settings stay: Game Boost never taps **Clear storage** or **Clear data**.
 
-Pick **All apps**, **All except ticked** or **Only ticked** beside the button (tick **Skip** or **Clear** in the list). Auto-close then taps **Clear cache** in each app, tries again where it didn't work, and names the apps it couldn't clear under the button.
+Pick **All apps**, **All except ticked** or **Only ticked** beside the button (tick **Skip** or **Clear** in the list). The line under it shows about how much space that frees; Android shows Game Boost these sizes only after you switch on **Usage access** once (tap the line). Auto-close then taps **Clear cache** in each app, tries again where it didn't work, and names the apps it couldn't clear under the button.
 
 ## The list
 

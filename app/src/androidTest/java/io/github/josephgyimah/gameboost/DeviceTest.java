@@ -560,6 +560,83 @@ public class DeviceTest {
         assertFalse("clears itself", t.contains(ctx.getPackageName()));
     }
 
+    /** With Usage access the screen shows the space a clear frees; without it, how to turn it on. */
+    @Test
+    public void showsTheSpaceToFreeBeforeClearing() {
+        String app = DUMMY + ".d2";
+        start(app);
+        Prefs p = new Prefs(ctx);
+        p.setCacheMode(Cleaner.ONLY);
+        p.setCacheOnly(app, true);
+        sh("appops set " + ctx.getPackageName() + " GET_USAGE_STATS default");
+        openScreen();
+        assertTrue("no hint without Usage access",
+                waitFor(() -> node("Tap to see how much space this frees (turn on Usage access once)") != null, 15000));
+        sh("appops set " + ctx.getPackageName() + " GET_USAGE_STATS allow");
+        try {
+            long bytes = Cleaner.cacheBytes(ctx, Collections.singletonList(app));
+            assertTrue("dummy's 2 MB of cache not counted: " + bytes, bytes >= 2 * 1024 * 1024);
+            String expected = "About " + android.text.format.Formatter.formatShortFileSize(ctx, bytes) + " to free from 1 app(s)";
+            sh("input keyevent KEYCODE_HOME");
+            openScreen();
+            assertTrue("estimate not shown: " + expected, waitFor(() -> node(expected) != null, 15000));
+        } finally {
+            sh("appops set " + ctx.getPackageName() + " GET_USAGE_STATS default");
+        }
+    }
+
+    @Test
+    public void leavesOutAppsWithNoCacheAndClearsTheBiggestFirst() {
+        sh("appops set " + ctx.getPackageName() + " GET_USAGE_STATS allow");
+        try {
+            String big = DUMMY + ".d3", empty = DUMMY + ".d6";
+            start(big);
+            start(empty);
+            sh("run-as " + empty + " rm -rf cache/junk.bin");
+            Cleaner.Plan plan = Cleaner.plan(ctx, java.util.Arrays.asList(empty, big));
+            assertEquals(Collections.singletonList(big), plan.visit);
+            assertEquals(1, plan.nothing);
+            assertTrue(plan.bytes >= 2 * 1024 * 1024);
+        } finally {
+            sh("appops set " + ctx.getPackageName() + " GET_USAGE_STATS default");
+        }
+    }
+
+    /** Times a whole clear of every app this emulator has, and of the 8 test apps, for the speed report. */
+    @Test
+    public void timesAWholeClear() throws Exception {
+        enableAccessibility();
+        for (String p : dummies()) start(p);
+        sh("input keyevent KEYCODE_HOME");
+        List<String> all = Cleaner.targets(ctx);
+        sh("appops set " + ctx.getPackageName() + " GET_USAGE_STATS allow");
+        Cleaner.Plan plan;
+        try {
+            plan = Cleaner.plan(ctx, all);
+        } finally {
+            sh("appops set " + ctx.getPackageName() + " GET_USAGE_STATS default");
+        }
+        long t = timeClean(all);
+        Log.i(TAG, "SPEED every app: " + all.size() + " apps in " + t + " ms = " + t / Math.max(1, all.size())
+                + " ms per app; with sizes known it visits " + plan.visit.size() + " (" + plan.nothing + " hold almost nothing)");
+        for (String p : dummies()) start(p);
+        sh("input keyevent KEYCODE_HOME");
+        long d = timeClean(java.util.Arrays.asList(dummies()));
+        Log.i(TAG, "SPEED 8 test apps with cache: " + d + " ms = " + d / 8 + " ms per app");
+        for (String p : dummies()) assertFalse(p + " still has cache", hasCache(p));
+    }
+
+    private long timeClean(List<String> apps) throws Exception {
+        CountDownLatch done = new CountDownLatch(1);
+        long t0 = SystemClock.uptimeMillis();
+        inst.runOnMainSync(() -> BoostAccessibility.instance.clean(apps, (n, f) -> {
+            Log.i(TAG, "SPEED cleared " + n + ", couldn't " + f);
+            done.countDown();
+        }));
+        assertTrue("clear never finished", done.await(240, TimeUnit.SECONDS));
+        return SystemClock.uptimeMillis() - t0;
+    }
+
     private boolean hasCache(String pkg) {
         return sh("run-as " + pkg + " ls cache").contains("junk.bin");
     }

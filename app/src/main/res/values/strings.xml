@@ -54,6 +54,12 @@
     <string name="tick_first">Tick \"Clear\" on the apps to clear first</string>
     <string name="last_clean_ok">Last clear: %1$d app(s) cleared.</string>
     <string name="helper_for_cache">Turn on auto-close first: it also clears the cache</string>
-    <string name="last_clean_failed">Last clear: %1$d of %2$d apps cleared. Couldn\'t clear: %3$s</string>
+    <string name="last_clean_failed">Last clear: %1$d of %2$d apps cleared.</string>
+    <string name="last_clean_none">Last clear: nothing worth clearing.</string>
+    <string name="last_clean_nothing">%1$d app(s) had almost no cache, so they were left out.</string>
+    <string name="last_clean_freed">%1$s freed.</string>
+    <string name="last_clean_couldnt">Couldn\'t clear: %1$s</string>
+    <string name="cache_size">About %1$s to free from %2$d app(s)</string>
+    <string name="cache_size_hint">Tap to see how much space this frees (turn on Usage access once)</string>
     <string name="need_vpn">Game Boost needs the VPN permission to block internet</string>
 </resources>
